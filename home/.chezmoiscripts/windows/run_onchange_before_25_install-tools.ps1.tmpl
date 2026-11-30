@@ -73,16 +73,15 @@ RefreshEnvPath
         "zstd" "zstd"
 -}}
 {{-   $scoop_to_install := includeTemplate "packagesForMissingTools" (dict "root" . "packages" $scoop_tools) | fromJson -}}
-{{-   if $scoop_to_install -}}
-{{-     range $scoop_to_install -}}
+{{-   if $scoop_to_install }}
+{{-     range $scoop_to_install }}
 scoop install {{ . }}
-{{-       if eq . "python" -}}
-
-{{-       $scoop_python := joinPath (printf "%s" .chezmoi.destDir) "scoop" "apps" "python" "current" -}}
+{{       if eq . "python" -}}
+{{-       $scoop_python := joinPath (printf "%s" $.chezmoi.destDir) "scoop" "apps" "python" "current" -}}
 reg import "{{ $scoop_python }}\install-pep-514.reg"
-{{-       end -}}
-{{-     end -}}
-{{-   end -}}
+{{       end -}}
+{{     end -}}
+{{   end }}
 
 {{ if $ai_agents }}
 $currentClaudeVersion = ""
