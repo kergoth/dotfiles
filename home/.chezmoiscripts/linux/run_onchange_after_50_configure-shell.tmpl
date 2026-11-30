@@ -1,3 +1,5 @@
+{{- /* getent is a package detail on Linux rather than a base-system guarantee;
+       constrained hosts such as Synology DSM may omit it. */ -}}
 {{- if and .user_setup (not .ephemeral) (not .steamdeck) (not (env "CONTAINER_ID")) (lookPath "getent") -}}
 #!/usr/bin/env bash
 set -euo pipefail
