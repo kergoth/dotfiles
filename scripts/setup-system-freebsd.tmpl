@@ -146,11 +146,13 @@ freebsd_check textproc/bat bat
 freebsd_check sysutils/exa exa
 freebsd_check sysutils/direnv direnv
 
+{{ if dig "ai_agents" true . -}}
 # LLM
 if pkg info -e claude-code >/dev/null 2>&1; then
     pkg delete -y claude-code
 fi
 freebsd_check misc/codex codex
+{{- end }}
 
 # FreeBSD-only
 freebsd_check sysutils/lsblk lsblk

@@ -1,3 +1,4 @@
+{{- if dig "ai_agents" true . -}}
 {{- if and .work .secrets (not .ephemeral) -}}
 {{-   $toml := joinPath .chezmoi.sourceDir ".chezmoitemplates/external/agent-content-work.toml.age" | include | decrypt | fromToml -}}
 #!/usr/bin/env bash
@@ -125,3 +126,5 @@ for repo_dir in "$AGENTS_DIR"/*/; do
     rmdir "$repo_dir" 2>/dev/null || true
 done
 {{ end -}}
+
+{{- end -}}

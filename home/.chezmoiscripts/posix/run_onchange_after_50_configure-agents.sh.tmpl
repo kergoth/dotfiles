@@ -1,3 +1,4 @@
+{{- if dig "ai_agents" true . -}}
 {{- $codex := includeTemplate "find-tool" (dict "root" . "tool" "codex") -}}
 {{- $claude := includeTemplate "find-tool" (dict "root" . "tool" "claude") -}}
 {{- $atuin := includeTemplate "find-tool" (dict "root" . "tool" "atuin") -}}
@@ -132,3 +133,5 @@ install_plugin superpowers@claude-plugins-official --scope user
 {{- end }}
 
 {{- end }}
+
+{{- end -}}

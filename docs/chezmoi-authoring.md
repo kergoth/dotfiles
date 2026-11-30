@@ -75,6 +75,38 @@ unmanaged text survive unchanged. See [Testing and Verification](testing.md).
 Some values come from platform detection, known-host defaults, prompts, prior
 chezmoi data, or `DOTFILES_*` environment overrides.
 
+### Feature Flag Initialization
+
+Defaults, saved-value restoration, and override precedence vary by flag.
+
+`promptBoolOnce` reuses a saved answer when the prompt block runs. To preserve
+a choice when known-host, forced, or noninteractive initialization skips that
+block, restore prior data explicitly. Check for nil rather than truthiness so
+a saved false value survives.
+
+Compute derived flags after the prompts and overrides that determine their
+inputs. Place an environment override after prompts when it must take
+precedence over interactive answers.
+
+### Initialization Environment Variables
+
+Boolean `DOTFILES_*` overrides recognize `1`, `true`, `yes`, and `on`
+(case-insensitive) as true and other nonempty values as false. Unset or empty
+variables leave the current value unchanged.
+
+The initialization template supports these overrides:
+
+| Environment variable | Flag | Timing or special behavior |
+| --- | --- | --- |
+| `DOTFILES_EPHEMERAL` | `.ephemeral` | Before host defaults and again before prompts. Saved or new prompt answers can take precedence. |
+| `DOTFILES_HEADLESS` | `.headless` | Before host defaults and again before prompts. Saved or new prompt answers can take precedence. |
+| `DOTFILES_SKIP_GPG_SECRET_IMPORT` | `.skip_gpg_secret_import` | Before prompts; this flag has no prompt. |
+| `DOTFILES_HAS_INIT` | `.has_init` | Replaces automatic init detection. |
+| `DOTFILES_AI_AGENTS` | `.ai_agents` | After prompts. |
+| `DOTFILES_PERSONAL` | `.personal` | After prompts. True clears `.work`. |
+| `DOTFILES_WORK` | `.work` | After the personal override. True clears `.personal`. |
+| `DOTFILES_SECRETS` | `.secrets` | Replaces role-based secret eligibility after prompts and role overrides. |
+
 ### Platform Detection
 
 | Variable | Intent |
@@ -115,6 +147,7 @@ import.
 | Variable | Intent |
 | --- | --- |
 | `.coding` | Install development tools beyond basic shell scripting support. |
+| `.ai_agents` | Enable agent tools, shared content, and editor agent integrations independently of coding and inline completion. Defaults to true, including when saved config lacks the key. |
 | `.gaming` | Install game clients and gaming configuration. |
 | `.video` | Install local video playback software. |
 | `.music` | Install music playback software. |
@@ -122,6 +155,10 @@ import.
 | `.ebook_library` | Install tools for managing an ebook collection. |
 | `.gaming_device_library` | Install tools for managing handheld and other gaming-device libraries. |
 | `.retro_computing` | Install retro-computing emulators and related tools. |
+
+Disabling agents skips installation, updates, configuration, shared skills and
+instructions, and agent external downloads. It leaves existing applications
+and configuration in place. Editor completion remains independent.
 
 Combine role, capability, and software use case flags narrowly. For example, a
 GUI development tool may require `.coding`, a non-headless host, and a supported

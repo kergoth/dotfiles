@@ -84,7 +84,8 @@ else
     fi
 fi
 
-if [ "$dry_run" -eq 1 ]; then
+if [ "$dry_run" -eq 1 ] &&
+    [ "$(chezmoi execute-template '{{ dig "ai_agents" true . }}')" = true ]; then
     echo >&2 "Dry run: agent stack versions"
     pi_lock="$sourcedir/home/.chezmoidata/git-lock.yml"
     if [ -r "$pi_lock" ] && command -v python3 >/dev/null 2>&1; then

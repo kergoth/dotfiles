@@ -1,0 +1,2 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- includeTemplate (joinPath .chezmoi.workingTree "home/dot_config/zed/modify_private_settings.json") . -}}

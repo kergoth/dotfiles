@@ -1,3 +1,4 @@
+{{- $ai_agents := dig "ai_agents" true . -}}
 {{- if .user_setup -}}
 {{-     $lock := .git_lock -}}
 {{-     $chezmoiGithubTokenPath := "" -}}
@@ -66,7 +67,7 @@
 {{-     $codex_sha256 := "" -}}
 {{-     $codex_direct_install := false -}}
 {{-     $npm_tools := dict -}}
-{{-     if not .steamdeck -}}
+{{-     if and $ai_agents (not .steamdeck) -}}
 {{-       $codex_tag = index $lock "codex_cli" -}}
 {{-       $codex_version = trimPrefix "rust-v" $codex_tag -}}
 {{-       $codex_target_map := dict "darwin_arm64" "aarch64-apple-darwin" "darwin_amd64" "x86_64-apple-darwin" "linux_amd64" "x86_64-unknown-linux-musl" "linux_arm64" "aarch64-unknown-linux-musl" "linux-chimera_amd64" "x86_64-unknown-linux-musl" "linux-chimera_arm64" "aarch64-unknown-linux-musl" -}}
@@ -92,7 +93,7 @@
 {{-     $claude := includeTemplate "find-tool" (dict "root" . "tool" "claude") -}}
 {{-     $claude_tag := index $lock "claude_code" -}}
 {{-     $claude_version := trimPrefix "v" $claude_tag -}}
-{{-     $install_claude := and (not .steamdeck) (or (eq .chezmoi.os "darwin") (eq .chezmoi.os "linux")) -}}
+{{-     $install_claude := and $ai_agents (not .steamdeck) (or (eq .chezmoi.os "darwin") (eq .chezmoi.os "linux")) -}}
 {{-     $gh_cmd := includeTemplate "find-tool" (dict "root" . "tool" "gh") -}}
 
 #!/usr/bin/env bash
@@ -150,6 +151,7 @@ echo >&2 "Installing {{ . }}"
 {{         end }}
 {{       end }}
 
+{{ if $ai_agents }}
 need_claude_install=0
 current_claude_version=""
 if command -v claude >/dev/null 2>&1; then
@@ -202,6 +204,8 @@ if [ "$need_claude_install" -eq 1 ]; then
     "{{ $npm }}" install -g @anthropic-ai/claude-code@{{ $claude_version }}
 fi
 {{       end }}
+
+{{ end }}
 
 {{       if $codex_direct_install }}
 "$scriptsdir/install-codex" \

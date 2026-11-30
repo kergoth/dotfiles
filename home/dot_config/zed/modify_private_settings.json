@@ -1,12 +1,17 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- /* Allow the pi-acp current model selection to change, */ -}}
 {{- /* rather than including that in our managed config. */ -}}
+{{- $ai_agents := dig "ai_agents" true . -}}
 {{- $unmanaged := list
       "agent_servers.pi-acp.default_config_options" -}}
+{{- if not $ai_agents -}}
+{{-   $unmanaged = list "agent_servers" "agent" "agent_ui_font_size" -}}
+{{- end -}}
 
 {{- $managedRaw := includeTemplate (joinPath .chezmoi.workingTree "settings/zed/settings.json.tmpl") . -}}
 {{- $managed := $managedRaw | fromJsonc -}}
-{{- if eq .chezmoi.stdin "" -}}
+{{- /* Keep Windows full-file ownership while agent management is enabled. */ -}}
+{{- if or (eq .chezmoi.stdin "") (and $ai_agents (eq .chezmoi.os "windows")) -}}
 {{-   $managedRaw -}}
 {{- else -}}
 {{-   $existing := fromJsonc .chezmoi.stdin -}}

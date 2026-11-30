@@ -1,3 +1,4 @@
+{{- $ai_agents := dig "ai_agents" true . -}}
 {{- if .user_setup -}}
 {{-     $chezmoiGithubTokenPath := "" -}}
 {{-     if .secrets -}}
@@ -23,7 +24,7 @@ RefreshEnvPath
 {{-     $codex_url = printf "https://github.com/openai/codex/releases/download/%s/codex-package-%s.tar.gz" $codex_tag $codex_rust_target -}}
 {{-   end -}}
 {{-   $rg := includeTemplate "find-tool" (dict "root" . "tool" "rg") -}}
-{{-   $codex_direct_install := and $rg (eq (len $codex_sha256) 64) -}}
+{{-   $codex_direct_install := and $ai_agents $rg (eq (len $codex_sha256) 64) -}}
 {{-   $gh_cmd := includeTemplate "find-tool" (dict "root" . "tool" "gh") -}}
 
 {{/* Note: tmux and zsh are unavailable on Windows */}}
@@ -83,6 +84,7 @@ reg import "{{ $scoop_python }}\install-pep-514.reg"
 {{-     end -}}
 {{-   end -}}
 
+{{ if $ai_agents }}
 $currentClaudeVersion = ""
 if (Get-Command claude -ErrorAction SilentlyContinue) {
     $versionOutput = & claude --version 2>$null
@@ -105,6 +107,8 @@ if ($needClaudeInstall) {
     Write-Host "Installing Claude Code {{ $claude_version }} via official installer"
     & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) {{ $claude_version }}
 }
+
+{{ end }}
 
 {{-   if $codex_direct_install }}
 

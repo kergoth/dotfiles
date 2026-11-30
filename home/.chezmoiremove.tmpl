@@ -14,7 +14,9 @@
 .virtualenvs
 .Xauthority
 .tldrc
+{{ if dig "ai_agents" true . -}}
 .pi/agent/mcp-adapter.json
+{{- end }}
 
 # Replaced by config-dark.yml / config-light.yml (CLITHEME switching)
 .config/gh-dash/config.yml

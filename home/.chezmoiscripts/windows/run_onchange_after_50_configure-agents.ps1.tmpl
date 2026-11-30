@@ -1,3 +1,4 @@
+{{- if dig "ai_agents" true . -}}
 {{- $claude := includeTemplate "find-tool" (dict "root" . "tool" "claude") -}}
 {{- $atuin := includeTemplate "find-tool" (dict "root" . "tool" "atuin") -}}
 {{- if $claude -}}
@@ -235,3 +236,5 @@ $githubMcpJson = '{"type":"http","url":"https://api.githubcopilot.com/mcp","head
 Add-McpJson -Name github -Json $githubMcpJson -Scope user
 {{-   end }}
 {{- end }}
+
+{{- end -}}

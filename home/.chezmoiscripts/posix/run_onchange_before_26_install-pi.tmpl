@@ -1,3 +1,4 @@
+{{- if dig "ai_agents" true . -}}
 {{- if .user_setup -}}
 #!/usr/bin/env bash
 # pi: {{ index .git_lock "pi" }}
@@ -23,4 +24,6 @@ python3 "$worktree/scripts/pi-managed-install.py" \
     --version "{{ index .git_lock "pi" | trimPrefix "v" }}" \
     --sha256-package-json "{{ index .fetch_lock "pi_package_json" }}" \
     --sha256-package-lock "{{ index .fetch_lock "pi_package_lock" }}"
+{{- end -}}
+
 {{- end -}}

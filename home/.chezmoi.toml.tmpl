@@ -22,6 +22,7 @@
 {{- $macos_admin_user := "archet" -}}{{/* the username of the admin user on macOS */}}
 {{- $use_nix := true -}}{{/* true if this machine should use Nix. default to true*/}}
 {{/* device usage flags */}}
+{{- $ai_agents := true -}}{{/* independent of development tools and inline completion */}}
 {{- $coding := true -}}{{/* true if this device will be used for coding, beyond just shell scripting */}}
 {{- $container_runtime := false -}}{{/* true if this machine should have a container runtime installed */}}
 {{- $container_runtime_crossarch := false -}}{{/* true if this machine should support cross-architecture containers */}}
@@ -55,6 +56,10 @@
 {{/* use prior chezmoi data if present */}}
 {{- $prior_ephemeral := (dig "ephemeral" nil .) -}}
 {{- $prior_headless := (dig "headless" nil .) -}}
+{{- $prior_ai_agents := (dig "ai_agents" nil .) -}}
+{{- if ne $prior_ai_agents nil -}}
+{{-   $ai_agents = $prior_ai_agents -}}
+{{- end -}}
 {{- if ne $prior_ephemeral nil -}}
 {{-   $ephemeral = $prior_ephemeral -}}
 {{- end -}}
@@ -186,6 +191,12 @@
 {{-       end -}}
 {{-     end -}}
 {{-   end -}}
+{{-   $ai_agents = promptBoolOnce . "ai_agents" "Will this device run AI agents?" $ai_agents -}}
+{{- end -}}
+
+{{- $dotfiles_ai_agents := (env "DOTFILES_AI_AGENTS") -}}
+{{- if ne $dotfiles_ai_agents "" -}}
+{{-   $ai_agents = has (lower $dotfiles_ai_agents) (list "1" "true" "yes" "on") -}}
 {{- end -}}
 
 {{- $dotfiles_personal := (env "DOTFILES_PERSONAL") -}}
@@ -301,6 +312,7 @@ encryption = "age"
     video = {{ $video }}
     music = {{ $music }}
     coding = {{ $coding }}
+    ai_agents = {{ $ai_agents }}
     music_library = {{ $music_library }}
     ebook_library = {{ $ebook_library }}
     gaming_device_library = {{ $gaming_device_library }}
