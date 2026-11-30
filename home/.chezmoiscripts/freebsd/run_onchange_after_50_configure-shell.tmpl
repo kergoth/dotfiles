@@ -1,4 +1,4 @@
-{{- if .user_setup -}}
+{{- if and .user_setup (not .ephemeral) (not (env "CONTAINER_ID")) -}}
 #!/bin/sh
 set -e
 
