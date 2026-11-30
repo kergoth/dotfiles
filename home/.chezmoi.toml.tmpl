@@ -152,7 +152,7 @@
 {{-   if ne .chezmoi.os "linux" -}}
 {{-     $has_init = true -}}
 {{-   else -}}
-{{-     $has_systemd = and (lookPath "systemctl") (stat "/run/systemd/system") -}}
+{{-     $has_systemd = and (lookPath "systemctl") (stat "/run/systemd/system") | not | not -}}
 {{-     if any $has_systemd (lookPath "dinitctl") (lookPath "rc-service") (lookPath "service") -}}
 {{-       $has_init = true -}}
 {{-     end -}}
