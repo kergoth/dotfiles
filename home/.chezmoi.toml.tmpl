@@ -159,9 +159,6 @@
 {{-   end -}}
 {{- end -}}
 
-{{/* whether systemd user services (e.g. the nix-clean timer) should be installed */}}
-{{- $systemd_user_services := and (eq .chezmoi.os "linux") (not $ephemeral) $use_nix $has_systemd -}}
-
 {{/* prompt for overrides */}}
 {{- if and $interactive $prompt -}}
 {{-   if $steamdeck -}}
@@ -205,6 +202,9 @@
 {{-     $personal = false -}}
 {{-   end -}}
 {{- end -}}
+
+{{/* whether systemd user services (e.g. the nix-clean timer) should be installed */}}
+{{- $systemd_user_services := and (eq .chezmoi.os "linux") (not $ephemeral) $use_nix $has_systemd -}}
 
 {{/* determine secrets access - must come after hostname defaults, prompts, and env var overrides */}}
 {{- $secrets := false -}}
