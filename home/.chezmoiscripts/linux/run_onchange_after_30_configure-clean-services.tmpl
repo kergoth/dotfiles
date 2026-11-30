@@ -1,10 +1,13 @@
-{{- if .systemd_user_services -}}
+{{- $nix := includeTemplate "find-tool" (dict "root" . "tool" "nix") -}}
+{{- if and .systemd_user_services $nix -}}
 #!/usr/bin/env bash
 # Auto-install nix-clean systemd service and timer
 #
 # Onchange triggers: Re-run if service files change
 # nix-clean service: {{ include (joinPath .chezmoi.sourceDir "dot_config/systemd/user/nix-clean.service.tmpl") | sha256sum }}
 # nix-clean timer: {{ include (joinPath .chezmoi.sourceDir "dot_config/systemd/user/nix-clean.timer.tmpl") | sha256sum }}
+# Re-run after installing nix:
+#   nix binary path: {{ $nix }}
 
 set -euo pipefail
 
