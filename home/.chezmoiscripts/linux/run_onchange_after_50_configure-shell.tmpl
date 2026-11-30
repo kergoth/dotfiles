@@ -1,4 +1,4 @@
-{{- if and .user_setup (not .ephemeral) (not .steamdeck) (not (env "CONTAINER_ID")) -}}
+{{- if and .user_setup (not .ephemeral) (not .steamdeck) (not (env "CONTAINER_ID")) (lookPath "getent") -}}
 #!/usr/bin/env bash
 set -euo pipefail
 
