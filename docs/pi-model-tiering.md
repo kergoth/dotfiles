@@ -11,6 +11,9 @@ what it is, so future additions land in the right slot.
 - **`alias/coding-budget`** — same coding tier, conserves the Claude window.
   Personal machines spend OpenCode Go first, then Codex, then Claude; work
   machines start with Codex, then Claude, then Cursor.
+- **`alias/coding-budget-max`** — opus-tier escalation that preserves the
+  Claude window. Personal machines lead with `opencode-go/kimi-k3.1-pro`;
+  work machines lead with Codex. Same two-strike trigger as `coding-max`.
 - **`alias/coding-max`** — opus-tier escalation. Manual jump after two
   strikes (a stall or unsatisfied retry) at `coding`, not a default.
 - **`alias/chat`** — casual chat and assistant use, budget-ordered.
@@ -202,6 +205,7 @@ unavailable. Both endpoints can change without notice.
 | --- | --- | --- |
 | `alias/coding` | quality | sonnet-tier default for coding and agentic work |
 | `alias/coding-budget` | budget | same coding tier, conserves Claude; personal machines also spend OpenCode Go before Codex |
+| `alias/coding-budget-max` | budget | opus-tier escalation that spends OpenCode Go (personal) or Codex (work) before Claude |
 | `alias/coding-max` | quality | opus-tier escalation for hard or novel work |
 | `alias/chat` | budget | casual chat and assistant use |
 | `alias/research` | quality | research and synthesis; fable is a manual escalation, not in the chain |
@@ -213,6 +217,9 @@ than selecting a cheaper tier. Personal machines front-load OpenCode Go,
 then prefer Codex over Claude. Work machines have no OpenCode Go pool, so
 Sol leads, followed by Sonnet and `cursor/auto-smart`. The quality-ordered
 `coding` chain still prefers Sonnet over Sol on both machine types.
+`coding-budget-max` applies the same idea to the opus tier: Opus is the last
+step instead of the first, so a hard task only reaches the Claude window after
+Go (personal) or Codex and Cursor (work) fail or run out.
 The `chat` chain includes the local assistant target only where
 `~/.pi/agent/models.json` exists, and always last: the local model server
 isn't always running, so it's an on-demand fallback rather than a leading
@@ -249,7 +256,7 @@ both on personal machines. Escalate on evidence, not upfront.
   requests per 5 hours), confirmed on the Go console page on Dec 2 but
   $15 in third-party articles on Nov 21, so recheck it if routing behaves
   oddly. K3.1 Pro costs roughly 18x `deepseek-v4.1-flash` per token, so it
-  belongs only in escalation chains (`coding-max`,
+  belongs only in escalation chains (`coding-max`, `coding-budget-max`,
   `research`), never in `coding-budget`, `chat`, or `light`. All Go models
   draw on one shared allowance, so a long K3.1 Pro session can also block
   the Flash-tier Go entries until the window resets),
