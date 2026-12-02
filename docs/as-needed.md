@@ -286,3 +286,25 @@ main [README](../README.md) for what's installed by default.
 
 - **[HexChat](https://hexchat.github.io)**: An IRC client based on XChat.
   Available via brew, nix, scoop, and winget as `HexChat.HexChat`.
+
+## As Needed Libraries
+
+System-level runtime components that some binaries need but that aren't worth
+installing everywhere. Entries here are libraries rather than platforms, and
+they're keyed on the error you'll see, since that's how you'll arrive and error
+strings outlive package names (the Visual C++ 2015-2022 package has been
+rebranded "v14" without the missing-DLL message changing). Anything managed
+through the normal package managers belongs in the CLI or GUI sections.
+
+### Visual C++ Runtime (x86)
+
+Symptoms: `VCRUNTIME140.dll was not found` or `MSVCP140.dll is missing`, usually
+reported by a 32-bit executable.
+
+Windows ships the Universal CRT but not the Visual C++ runtime, so a fresh
+install can fail this way even though `ucrtbase.dll` is present. Install the
+**x86** package
+([`vc_redist.x86.exe`](https://aka.ms/vs/17/release/vc_redist.x86.exe)) when a
+32-bit tool fails. The x64 package alone does not fix 32-bit binaries, which is
+the mistake worth avoiding. Available via winget as
+`Microsoft.VCRedist.2015+.x86` and `Microsoft.VCRedist.2015+.x64`.

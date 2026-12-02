@@ -516,8 +516,15 @@ For `docs/inventory.md`:
   the platforms they do not name.
 - Platform-specific and version-gated headings cover narrower installations.
 
-For `docs/as-needed.md`, use the applicable CLI or GUI heading and include
-installation guidance such as `Available via brew, nix, or scoop`.
+For `docs/as-needed.md`, use the applicable CLI, GUI, or Libraries heading and
+include installation guidance such as `Available via brew, nix, or scoop`.
+
+Libraries headings work differently from the CLI and GUI ones. Each `###` entry
+under `## As Needed Libraries` names a library rather than a platform, and the
+entry is keyed on the error message that library fixes rather than on its name,
+sorted by that error string. Reserve the section for system-level runtime
+components installed outside the normal package managers; anything available
+through brew, nix, or scoop belongs under CLI or GUI.
 
 When removing installed software, move its entry to `docs/formerly-used.md`
 unless it was only an internal implementation detail.
