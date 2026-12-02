@@ -31,3 +31,21 @@ An idempotent rerun skips the verified download path:
   $ run_install_codex
   Codex 0.122.0 already installed
   $ test ! -s "$WORKDIR/fetch-verified.log"
+
+Upgrading repoints the package link instead of nesting the temp link:
+
+  $ make_codex_archive 0.123.0
+  $ write_fake_fetch_verified pass
+  $ write_fake_brew 0
+  $ run_install_codex 0.123.0
+  Installing Codex 0.123.0 from pinned release asset
+  $ "$HOME/.local/bin/codex" --version
+  codex 0.123.0
+  $ readlink "$HOME/.codex/packages/standalone/current"
+  */releases/0.123.0-aarch64-apple-darwin (glob)
+  $ test -x "$HOME/.codex/packages/standalone/current/bin/codex"
+  $ ls -A "$HOME/.codex/packages/standalone/releases/0.122.0-aarch64-apple-darwin"
+  bin
+  codex
+  codex-package.json
+  codex-path

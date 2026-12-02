@@ -97,9 +97,10 @@ EOF
 }
 
 run_install_codex() {
+    version=${1:-0.122.0}
     bash "$REPO_ROOT/scripts/install-codex" \
-        --tag rust-v0.122.0 \
-        --version 0.122.0 \
+        --tag "rust-v$version" \
+        --version "$version" \
         --url https://example.invalid/codex-package-aarch64-apple-darwin.tar.gz \
         --sha256 deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 }

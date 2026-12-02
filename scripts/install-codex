@@ -25,15 +25,6 @@ die() {
     exit 1
 }
 
-replace_path_with_symlink() {
-    local link_path=$1
-    local target_path=$2
-    local tmp_link=$3
-
-    ln -s "$target_path" "$tmp_link"
-    mv -f "$tmp_link" "$link_path"
-}
-
 version_from_binary() {
     "$1" --version 2>/dev/null \
         | sed -E 's/.*([0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*)/\1/' \
@@ -125,7 +116,6 @@ main() {
     local release_dir
     local stage_release
     local candidate_version
-    local tmp_link
 
     mkdir -p "$bin_dir" "$releases_dir"
 
@@ -191,14 +181,11 @@ main() {
     rm -rf "$release_dir"
     mv "$stage_release" "$release_dir"
 
-    tmp_link="$standalone_root/.current.$$"
-    replace_path_with_symlink "$current_link" "$release_dir" "$tmp_link"
-
-    tmp_link="$bin_dir/.codex.$$"
-    replace_path_with_symlink "$local_bin" "$current_link/bin/codex" "$tmp_link"
-
-    tmp_link="$bin_dir/.codex-code-mode-host.$$"
-    replace_path_with_symlink "$host_bin" "$current_link/bin/codex-code-mode-host" "$tmp_link"
+    # -n keeps the replacement from following the link: mv onto a symlink that
+    # points at a directory moves the source inside it and leaves the link alone.
+    ln -sfn "$release_dir" "$current_link"
+    ln -sfn "$current_link/bin/codex" "$local_bin"
+    ln -sfn "$current_link/bin/codex-code-mode-host" "$host_bin"
 
     if [ "$legacy_brew" -eq 1 ]; then
         printf 'Removing legacy Homebrew Codex install\n'
