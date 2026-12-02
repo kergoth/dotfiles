@@ -8,12 +8,13 @@ what it is, so future additions land in the right slot.
 ## When to use which alias
 
 - **`alias/coding`** — default for coding and agentic work. Start here.
-- **`alias/coding-budget`** — same coding tier, conserves the Claude window.
-  Personal machines spend OpenCode Go first, then Codex, then Claude; work
-  machines start with Codex, then Claude, then Cursor.
+- **`alias/coding-budget`** — routine coding one efficiency step below
+  `coding`, conserving both the Codex and Claude windows. Personal machines
+  spend OpenCode Go first, then Terra, then Claude; work machines start with
+  Terra, then Claude, then Cursor.
 - **`alias/coding-budget-max`** — opus-tier escalation that preserves the
   Claude window. Personal machines lead with `opencode-go/kimi-k3.1-pro`;
-  work machines lead with Codex. Same two-strike trigger as `coding-max`.
+  work machines lead with Astra. Same two-strike trigger as `coding-max`.
 - **`alias/coding-max`** — opus-tier escalation. Manual jump after two
   strikes (a stall or unsatisfied retry) at `coding`, not a default.
 - **`alias/chat`** — casual chat and assistant use, budget-ordered.
@@ -21,7 +22,7 @@ what it is, so future additions land in the right slot.
   `claude-bridge/claude-fable-5`, invoked directly rather than through an
   alias, is the manual escalation for multi-hour-plus autonomous research.
 - **`alias/light`** — background automation only (`contextPrune`
-  summarization, session auto-naming), not for interactive use.
+  summarization), not for interactive use.
 
 See [Alias roles](#alias-roles) and [Tiers and fallback
 chains](#tiers-and-fallback-chains) below for the fallback order within each
@@ -204,7 +205,7 @@ unavailable. Both endpoints can change without notice.
 | Role | Ordering | Purpose |
 | --- | --- | --- |
 | `alias/coding` | quality | sonnet-tier default for coding and agentic work |
-| `alias/coding-budget` | budget | same coding tier, conserves Claude; personal machines also spend OpenCode Go before Codex |
+| `alias/coding-budget` | budget | routine coding below the Sol tier, conserves Codex and Claude; personal machines also spend OpenCode Go first |
 | `alias/coding-budget-max` | budget | opus-tier escalation that spends OpenCode Go (personal) or Codex (work) before Claude |
 | `alias/coding-max` | quality | opus-tier escalation for hard or novel work |
 | `alias/chat` | budget | casual chat and assistant use |
@@ -212,14 +213,15 @@ unavailable. Both endpoints can change without notice.
 | `alias/light` | budget | background text tasks: contextPrune summarization |
 | `alias/title` | budget | session auto-naming; only providers that accept requests made outside an agent session |
 
-`coding-budget` conserves subscription pools within the coding tier rather
-than selecting a cheaper tier. Personal machines front-load OpenCode Go,
-then prefer Codex over Claude. Work machines have no OpenCode Go pool, so
-Sol leads, followed by Sonnet and `cursor/auto-smart`. The quality-ordered
-`coding` chain still prefers Sonnet over Sol on both machine types.
-`coding-budget-max` applies the same idea to the opus tier: Opus is the last
-step instead of the first, so a hard task only reaches the Claude window after
-Go (personal) or Codex and Cursor (work) fail or run out.
+`coding-budget` trades a small amount of coding capability for lower window
+use. Personal machines front-load OpenCode Go, then prefer Terra over Claude.
+Work machines have no OpenCode Go pool, so Terra leads, followed by Sonnet and
+`cursor/auto-smart`. The quality-ordered `coding` chain still prefers Sonnet
+over Sol on both machine types. `coding-budget-max` keeps opus-tier capability
+while preserving the Claude window: Opus is the last step instead of the
+first, so a hard task only reaches Claude after Go (personal) or Astra and
+Cursor (work) fail or run out. Its budget ordering conserves Claude, not
+necessarily Codex.
 The `chat` chain includes the local assistant target only where
 `~/.pi/agent/models.json` exists, and always last: the local model server
 isn't always running, so it's an on-demand fallback rather than a leading
@@ -232,22 +234,23 @@ escalation.
 
 ### Coding and agentic
 
-Quality-ordered by default (`alias/coding`); `alias/coding-budget` prefers
-Codex over Claude to conserve the Claude window, with OpenCode Go ahead of
+Quality-ordered by default (`alias/coding`); `alias/coding-budget` uses
+Terra to reduce both Codex and Claude consumption, with OpenCode Go ahead of
 both on personal machines. Escalate on evidence, not upfront.
 
-- **Sonnet tier (default)**: `claude-bridge/claude-sonnet-5`, then
-  `openai-codex/gpt-6.1-sol`, then (personal only)
+- **Sonnet tier (default)**: `claude-bridge/claude-sonnet-5-5`, then
+  `openai-codex/gpt-6.2-sol`, then (personal only)
   `opencode-go/deepseek-v4.1-flash`; `cursor/auto-smart` at work.
   (`opencode-go/kimi-k2.7-code` was removed in December 2026 after OpenCode
   Go stopped serving it: the API returns a 400 "isn't included in OpenCode
-  Go".)
-  `alias/coding-budget` uses `deepseek-v4.1-flash`, then `gpt-6.1-sol`, then
-  Sonnet on personal machines; at work it uses `gpt-6.1-sol`, then Sonnet,
-  then `cursor/auto-smart`. Best fit: known-pattern changes, small diffs,
-  routine refactors.
+  Go".) Best fit: general coding and agentic work.
+- **Budget coding (Terra)**: `openai-codex/gpt-6.1-terra` sits one efficiency
+  step below Sol. `alias/coding-budget` uses `deepseek-v4.1-flash`, then
+  Terra, then Sonnet on personal machines; at work it uses Terra, then
+  Sonnet, then `cursor/auto-smart`. Best fit: known-pattern changes, small
+  diffs, routine refactors.
 - **Opus tier (escalation)**: `claude-bridge/claude-opus-5-5`, then
-  `openai-codex/gpt-6.1-sol`, then (personal only)
+  `openai-codex/gpt-6.2-astra`, then (personal only)
   `opencode-go/kimi-k3.1-pro` (December 2026: replaces `deepseek-v4-pro`,
   which scores 23.1 on the Artificial Analysis Intelligence Index v5 against
   32.4 for the much cheaper `deepseek-v4.1-flash` and 46.6 for K3.1 Pro.
@@ -277,24 +280,28 @@ least valuable planned use. The loop-cost argument for starting strong still
 holds through time and retries, and would regain its dollar force on a
 per-token pool such as opencode-zen.
 
-### Codex tier selection
+### OpenAI tier selection
 
-The Codex slots use the GPT-6 family (October 2026). `gpt-6.1-sol` fills the
-sonnet-tier and research fallback slot and the opus-tier fallback slot;
-`gpt-6-luna` backs `chat`, `light`, and `title`. There is no GPT-6 Terra:
-`gpt-5.6-terra` is dominated by `gpt-6.1-sol` ($2/$10 per million tokens;
-sources disagree on Terra's exact list price, but none put it below Sol's) and
-scores lower, so it was dropped rather than kept as a middle rung. `gpt-6-astra`
-($10/$50) is in the scoped list for manual selection only, not in any chain,
-since nothing here has shown a task that `gpt-6.1-sol` fails and Astra passes.
+The OpenAI slots use four workload tiers. [GPT-6.2 Astra][openai-6.2] backs
+the max coding chains, where preserving escalation capability matters more
+than Codex window consumption. GPT-6.2 Sol backs quality-ordered coding and
+research because it approaches Astra on several coding evaluations with
+better efficiency. [GPT-6.1 Terra][terra] backs `coding-budget`.
+[Artificial Analysis][aa-terra] places its Coding Agent Index at 48, between
+Luna at 31 and GPT-6.1 Sol at 54, and OpenAI reports substantially more tasks
+per Codex allowance than Sol. [GPT-6 Luna][gpt6-guide] remains the focused,
+high-volume model for `chat`, `light`, and `title`.
 
-A local A/B (`scripts/pi-ab`, five fixed tasks, one run each) found all three
-of `claude-sonnet-5-5`, `gpt-6.1-sol`, and `gpt-5.6-terra` passing every task.
-`claude-sonnet-5-5` was fastest (3 turns, about 20s median), `gpt-6.1-sol` next
-(6 turns, about 57s), `gpt-5.6-terra` slowest (8 turns, about 104s, roughly 60%
-more output tokens than Sol), with the same Codex window delta for Sol and
-Terra. The tasks were too easy to separate the models on correctness, so this
-supports Sol over Terra and Sonnet as the default, not a ranking on hard work.
+Terra does not belong in max chains because it would weaken their escalation
+contract. It is not used for titles because Luna is sufficient, and it is not
+preferred for chat or compaction without task-specific evidence that its
+capability difference produces better results.
+
+The GPT-6.2 targets require Codex CLI 0.166.0 or later. There is currently no
+GPT-6.2 Terra. OpenAI plans to retire GPT-5.6 Sol and Terra in Codex on
+December 23, and GPT-6 Luna replaces 5.6 Luna in these chains
+([release notes][openai-release-notes]). The earlier local A/B against
+GPT-5.6 Terra is historical and does not determine 6.1 Terra's placement.
 
 ### Chat and assistant
 
@@ -303,6 +310,8 @@ quality-ordered variant. It existed as `chat-quality` briefly but collapsed
 back to one alias (October 2026) since it never diverged from `chat` in
 practice and chat volume is low enough that a dedicated quality tier isn't
 worth maintaining — revisit if chat quality becomes a real complaint.
+Luna is the budget default, not a claim that it leads the flash tier on
+conversational quality.
 
 - **Personal `alias/chat`**: `opencode-go/glm-5.3-flash` (Arena Elo 1471,
   image input), then `openai-codex/gpt-6-luna`, then
@@ -333,8 +342,8 @@ loses head to head with `claude-bridge/claude-opus-5`; dropped in favor of
 manual invocation for now, with a `research-max` alias as a future option if
 that manual step proves too easy to forget).
 
-- **Default (`alias/research`)**: `claude-bridge/claude-opus-5`, then
-  `openai-codex/gpt-6.1-sol`, then (personal only)
+- **Default (`alias/research`)**: `claude-bridge/claude-opus-5-5`, then
+  `openai-codex/gpt-6.2-sol`, then (personal only)
   `opencode-go/kimi-k3.1-pro` for interactive research
   sessions (an evening of source reading, then a synthesis), then (work
   only) `cursor/grok-4.7@256k` — cursor-native rather than a third-party pick
@@ -350,8 +359,11 @@ that manual step proves too easy to forget).
 `alias/light` is not a cheap-chat tier; it's the model for background work
 that never needs interactive selection: `contextPrune` summarization
 (`settings/pi/settings.json.tmpl`'s `summarizerModel`).
-The task is a trivial, low-stakes text task, so `light` stays budget-ordered and
-leads with the cheapest option per machine type.
+Compaction affects later agent turns, so it is not as low-stakes as session
+titling. The chain remains budget-ordered pending a task-specific comparison
+of summary fidelity. Luna is the provisional OpenAI target, with no Terra
+assignment until that comparison supports changing the budget default.
+Each machine type still leads with its cheapest suitable option.
 
 - **Personal**: `opencode-go/mimo-v2.6-flash` first (October 2026 — replaced
   `mimo-v2.5`: same Go price and limits, Artificial Analysis Intelligence
@@ -367,13 +379,13 @@ leads with the cheapest option per machine type.
 
 Each chain still touches all three subscription providers available on that
 machine type (October 2026 decision) so a provider outage or usage-limit hit
-doesn't stall summarization or session naming — even though the task is
-low-stakes, having no path through a downed provider is worse than the
-modest window cost of an occasional fallback hit.
+doesn't stall summarization or session naming. The occasional fallback window
+cost is preferable to leaving background maintenance without a route.
 
 `alias/title` backs session auto-naming
-(`home/dot_pi/private_agent/configs/session-name.json.tmpl`). Title calls are
-made outside any agent session, and `cursor` and `claude-bridge` reject those
+(`home/dot_pi/private_agent/configs/session-name.json.tmpl`). Titles are short
+and low stakes. Title calls are made outside any agent session, and `cursor`
+and `claude-bridge` reject those
 (cursor: "Bare modelRegistry.streamSimple calls are unsupported"; claude-bridge:
 a `prompt-capture` error), so the chain holds only providers that accept them:
 `opencode-go/mimo-v2.6-flash`, then
@@ -404,8 +416,9 @@ reserve set on `alias/*` would therefore apply to every fallback target.
 
 ## Evidence notes
 
-Rankings above rest on these sources, checked September 2026. Re-verify
-before major re-tiering; the catalog moves monthly.
+Rankings above rest on sources checked September 2026, with the OpenAI tier
+assignments re-checked December 2, 2026. Re-verify before major re-tiering;
+the catalog moves monthly.
 
 - [LMArena Text leaderboard snapshot][llming] and [BenchLeader text
   rankings][benchleader] for chat-quality ordering (`opencode-go/glm-5.3-flash`
@@ -421,6 +434,14 @@ before major re-tiering; the catalog moves monthly.
 - [llm-stats comparisons][llmstats] for spec-level head-to-heads
   (`openai-codex/gpt-5.6-luna` vs `opencode-go/qwen3.8-flash`, before the
   GPT-6 refresh; `opencode-go/mimo-v2.5` vs `opencode-go/qwen3.8-flash`).
+- [OpenAI's GPT-6.2 release][openai-6.2] for the Astra and Sol workload
+  split, token efficiency, and Codex availability.
+- [OpenAI's GPT-6.1 Terra release][terra] and [Artificial Analysis's Terra
+  evaluation][aa-terra] for Terra's coding capability and Codex-window
+  efficiency between Luna and Sol.
+- [OpenAI's GPT-6 model guide][gpt6-guide] for Luna's structured-summary
+  workload, and [Anthropic's Haiku 5.5 announcement][haiku] for the competing
+  compaction candidate.
 
 [llming]: https://llm.ing/benchmarks/lmarena-text
 [benchleader]: https://www.benchleader.com/benchmarks/lmarena_text
@@ -431,3 +452,9 @@ before major re-tiering; the catalog moves monthly.
 [gitar]: https://gitar.ai/blog/we-switched-to-a-5x-cheaper-llm-our-costs-went-up
 [quadratic]: https://dreaming.press/posts/why-ai-agent-costs-scale-quadratically.html
 [llmstats]: https://llm-stats.com/models/compare/gpt-5.6-luna-vs-qwen3.8-flash
+[openai-6.2]: https://openai.com/index/introducing-gpt-6-2-astra-sol/
+[terra]: https://openai.com/index/introducing-gpt-6-1-terra/
+[aa-terra]: https://artificialanalysis.ai/articles/gpt-6-1-terra-pushes-the-cost-efficiency-frontier
+[gpt6-guide]: https://openai.com/index/practical-guide-building-gpt-6/
+[openai-release-notes]: https://help.openai.com/en/articles/9624314-model-release-notes
+[haiku]: https://www.anthropic.com/news/claude-haiku-5-5
