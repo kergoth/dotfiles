@@ -1,4 +1,4 @@
-FROM ubuntu:latest@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM ubuntu:latest@sha256:2431ef40ba297198424288808116592542a461063c4abe97e2bbe048582b8d49
 
 # setup-root installs ca-certificates, curl, git, sudo; the Dockerfile
 # is only responsible for locale setup (which setup-root does not handle).
