@@ -231,17 +231,28 @@ both on personal machines. Escalate on evidence, not upfront.
 
 - **Sonnet tier (default)**: `claude-bridge/claude-sonnet-5`, then
   `openai-codex/gpt-6.1-sol`, then (personal only)
-  `opencode-go/kimi-k2.7-code` and `opencode-go/deepseek-v4.1-flash` once
-  the opencode-go window opens; `cursor/auto-smart` at work.
-  `alias/coding-budget` uses the opencode-go pair, then `gpt-6.1-sol`, then
+  `opencode-go/deepseek-v4.1-flash`; `cursor/auto-smart` at work.
+  (`opencode-go/kimi-k2.7-code` was removed in December 2026 after OpenCode
+  Go stopped serving it: the API returns a 400 "isn't included in OpenCode
+  Go".)
+  `alias/coding-budget` uses `deepseek-v4.1-flash`, then `gpt-6.1-sol`, then
   Sonnet on personal machines; at work it uses `gpt-6.1-sol`, then Sonnet,
   then `cursor/auto-smart`. Best fit: known-pattern changes, small diffs,
   routine refactors.
 - **Opus tier (escalation)**: `claude-bridge/claude-opus-5-5`, then
   `openai-codex/gpt-6.1-sol`, then (personal only)
-  `opencode-go/deepseek-v4-pro` (October 2026 — `opencode-go/kimi-k3` was
-  dropped from the chain: its Go allowance is about 110 requests per 5
-  hours and $15 per month, too thin to be a useful last fallback),
+  `opencode-go/kimi-k3.1-pro` (December 2026: replaces `deepseek-v4-pro`,
+  which scores 23.1 on the Artificial Analysis Intelligence Index v5 against
+  32.4 for the much cheaper `deepseek-v4.1-flash` and 46.6 for K3.1 Pro.
+  `opencode-go/kimi-k3` was dropped in October for a $15 monthly allowance
+  and a 17.4 index score; K3.1 Pro lists a $60 allowance (about 588
+  requests per 5 hours), confirmed on the Go console page on Dec 2 but
+  $15 in third-party articles on Nov 21, so recheck it if routing behaves
+  oddly. K3.1 Pro costs roughly 18x `deepseek-v4.1-flash` per token, so it
+  belongs only in escalation chains (`coding-max`,
+  `research`), never in `coding-budget`, `chat`, or `light`. All Go models
+  draw on one shared allowance, so a long K3.1 Pro session can also block
+  the Flash-tier Go entries until the window resets),
   `cursor/grok-4.7@256k` at work — cursor-native (Cursor Models
   pool), not a third-party pick routed through cursor, so it adds real
   provider diversity instead of just re-billing a pool already covered by
@@ -317,7 +328,7 @@ that manual step proves too easy to forget).
 
 - **Default (`alias/research`)**: `claude-bridge/claude-opus-5`, then
   `openai-codex/gpt-6.1-sol`, then (personal only)
-  `opencode-go/deepseek-v4-pro` for interactive research
+  `opencode-go/kimi-k3.1-pro` for interactive research
   sessions (an evening of source reading, then a synthesis), then (work
   only) `cursor/grok-4.7@256k` — cursor-native rather than a third-party pick
   routed through cursor, for the same provider-diversity reason as the opus
