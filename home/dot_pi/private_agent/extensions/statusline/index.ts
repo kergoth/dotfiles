@@ -1,6 +1,8 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { readFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -127,7 +129,43 @@ function installFooter(ctx: any): void {
 }
 
 export default function (pi: ExtensionAPI) {
+  let editorFactory: ReturnType<typeof ctxEditorFactory> | undefined;
+  let activeEditor: { invalidate(): void } | undefined;
+  let requestEditorRender: (() => void) | undefined;
+
+  function ctxEditorFactory(ctx: any) {
+    const previous = ctx.ui.getEditorComponent();
+    return (tui: any, theme: any, keybindings: any) => {
+      const editor = previous?.(tui, theme, keybindings) ?? new CustomEditor(tui, theme, keybindings);
+      const render = editor.render.bind(editor);
+      editor.render = (width: number) => {
+        const lines = render(width);
+        const name = stripVTControlCharacters(pi.getSessionName() ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+        if (!name || width < 12 || lines.length === 0) return lines;
+        const label = truncateToWidth(name, Math.min(60, width - 6), "…");
+        const prefixWidth = width - visibleWidth(label) - 2;
+        const top = truncateToWidth(lines[0], prefixWidth, "");
+        return [top + ctx.ui.theme.fg("muted", ` ${label} `), ...lines.slice(1)];
+      };
+      activeEditor = editor;
+      requestEditorRender = () => tui.requestRender();
+      return editor;
+    };
+  }
+
+  pi.on("session_info_changed", () => {
+    activeEditor?.invalidate();
+    requestEditorRender?.();
+  });
+  pi.on("session_shutdown", () => {
+    activeEditor = undefined;
+    requestEditorRender = undefined;
+  });
   pi.on("session_start", (_event, ctx) => {
+    if (ctx.hasUI && (!editorFactory || ctx.ui.getEditorComponent() !== editorFactory)) {
+      editorFactory = ctxEditorFactory(ctx);
+      ctx.ui.setEditorComponent(editorFactory);
+    }
     staleAssistantId = undefined;
     usageSettings = DEFAULT_USAGE_SETTINGS;
     try {
