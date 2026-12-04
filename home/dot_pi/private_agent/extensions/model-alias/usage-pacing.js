@@ -28,7 +28,7 @@ const GAUGES = {
   seven_day: "sevenDay", secondary: "sevenDay", weekly: "sevenDay",
   spend: "monthly", monthly: "monthly",
 };
-const DURATIONS = { fiveHour: 5 * 3600_000, sevenDay: 7 * 86400_000 };
+const DURATIONS = { fiveHour: 5 * 3600_000, sevenDay: 7 * 86400_000, monthly: 30 * 86400_000 };
 
 // A five-hour window resets inside the day, so a cap there costs hours, not days.
 export const isShortWindow = (windowId) => GAUGES[windowId] === "fiveHour";
@@ -65,7 +65,10 @@ export function usagePace(window, snapshot, nowMs, limitPercent = 95, settings =
   let assumption;
   if (!Number.isFinite(startsAt)) {
     const duration = window.durationMs ?? DURATIONS[gauge];
-    if (Number.isFinite(resetsAt) && Number.isFinite(duration) && duration > 0) startsAt = resetsAt - duration;
+    if (Number.isFinite(resetsAt) && Number.isFinite(duration) && duration > 0) {
+      startsAt = resetsAt - duration;
+      if (gauge === "monthly" && assumption === undefined) assumption = "assumes a 30-day window";
+    }
     else if (gauge === "monthly" && settings.monthlyTimeZones[snapshot?.provider]) {
       const zone = settings.monthlyTimeZones[snapshot.provider];
       const month = calendarMonth(zone, Number.isFinite(resetsAt) ? resetsAt - 1 : nowMs);
