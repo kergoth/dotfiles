@@ -30,7 +30,11 @@ strict_env
 ```
 
 Both helpers skip missing `.envrc` files and refuse to load unapproved ones.
-Keep `strict_env` after inheritance and before project setup.
+
+`strict_env` enables Bash's `errexit`, `nounset`, and `pipefail` options so
+project setup doesn't silently continue after a failed command, an unset
+variable reference, or a failure earlier in a pipeline. Put it after
+inheritance and before project setup.
 
 ## Add project setup
 
@@ -41,11 +45,12 @@ Before loading a Nix shell from `shell.nix` or `default.nix`, add this after
 require_allowed_if_exists shell.nix default.nix
 ```
 
-Group optional project files that setup may evaluate into one
-`require_allowed_if_exists` call so one `direnv allow` can approve them
-together. The helper watches missing files so that creating one triggers a
-reload. On direnv older than 2.38, it only watches files and can't enforce
-approval. It doesn't check transitive Nix imports.
+`require_allowed_if_exists` requires approval for each listed file that
+exists. Changing an approved file requires approval again. Missing files
+are allowed, but the helper watches for them so they require approval when
+created. List optional setup files in one call so `direnv allow` can
+approve them together. On direnv older than 2.38, the helper only
+watches files. It doesn't check transitive Nix imports.
 
 Review the `.envrc` and the files it evaluates before approving it. Agents
 should leave `direnv allow` to the user.
