@@ -357,7 +357,22 @@ This document captures preferred Bash/POSIX shell scripting style.
 ### Control Practices
 
 - Allow `|| true` only when intentionally masking errors.
-- Avoid `predicate && action` with `set -e` as a standalone statement (`[[ … ]]`, `[ … ]`, `grep -q`, `command -v`, or any other test-like command used as a pseudo-if). When the predicate is false, the whole `&&` list's exit status is nonzero, and since the statement isn't inside an `if`/`while`/`until` condition or another `&&`/`||` chain, `set -e` treats that as a script-ending error rather than an expected false result. This only bites when the first command is a check whose failure is a normal outcome; plain sequential commands like `mkdir -p foo && cd foo` don't have this problem; mkdir failing should stop the script anyway.
+- Don't use `test && action` as a pseudo-`if` under `set -e`. When the test is false, the line's status is nonzero. If it's the last line of a function or script, that becomes the function's return value or the script's exit status. A normal outcome, such as a missing config file, then looks like a failure: a caller stops under `set -e`, or an `if` caller takes its failure branch. Use `if` instead. This doesn't apply to plain sequences like `mkdir -p foo && cd foo`, where a failed first command should stop the script.
+
+  ```bash
+  # Wrong: when $config is missing, load_settings returns 1 and the caller exits
+  load_settings() {
+      [[ -f $config ]] && read_config "$config"
+  }
+
+  # Right
+  load_settings() {
+      if [[ -f $config ]]; then
+          read_config "$config"
+      fi
+  }
+  ```
+
 - Avoid `A && B || C` as a substitute for `if/else`. The intent is usually "if A succeeds do B, otherwise do C", but `C` runs whenever `B` fails too — not only when `A` fails. Use an explicit `if/else`:
 
   ```bash
