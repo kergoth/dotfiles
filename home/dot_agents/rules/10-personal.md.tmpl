@@ -29,6 +29,7 @@
 ## Personal Tooling
 - Dotfiles: `~/.dotfiles/` (chezmoi + Nix Home Manager). Own CLAUDE.md architecture docs. Edit source there, not rendered files in `$HOME`.
 - `~/bin/`: personal scripts. Check before writing new one. Default destination for standalone non-templated scripts.
+- Direnv: Before creating a personal `.envrc`, read `~/.config/direnv/authoring.md`.
 - Package install preference: chezmoi externals > Nix > Homebrew > upstream installers > language pkg mgrs > system pkg mgrs.
 - `~/Repos/`: clean ghq clones at `~/Repos/{host}/{owner}/{repo}`. Prefer over `~/Workspace/` for clean reference reads (Workspace clones may have branch-specific changes). `git -C <path> pull` when freshness matters.
 {{- if eq $agent "delta" }}
