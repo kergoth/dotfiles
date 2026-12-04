@@ -396,14 +396,15 @@ export function paceWarning({ window, snapshot, settings, nowMs }) {
   const used = window.usedPercent;
   if (window.limited || typeof used !== "number" || !Number.isFinite(used) || isShortWindow(window.id)) return undefined;
   const threshold = windowThreshold(settings, snapshot.provider, window.id);
+  if (used >= threshold) return undefined;
   const pace = usagePace(window, snapshot, nowMs, threshold, settings.usagePacing);
   const forfeit = forfeitBeforeReset(pace, nowMs);
   if (forfeit === undefined || forfeit < windowForfeitAfterMs(settings, snapshot.provider, window.id)) return undefined;
   if (used < (pace.warningMinPercent ?? 0)) return undefined;
-  const expiresAt = Math.floor(pace.resetsAt / 3_600_000) * 3_600_000;
+  const resetBucket = Math.round(pace.resetsAt / 3_600_000) * 3_600_000;
   return {
-    key: `${snapshot.provider}:${window.id}:${expiresAt}`,
-    expiresAt,
+    key: `${snapshot.provider}:${window.id}:${resetBucket}`,
+    expiresAt: Math.max(pace.resetsAt, resetBucket),
     message: `${snapshot.provider} ${window.id} passes ${threshold}% ${clockTime(nowMs + pace.timeToLimitMs)}, ${paceDuration(forfeit)} before reset (at ${Math.round(used)}%)`,
   };
 }
@@ -424,7 +425,9 @@ export function localDate(ms) {
 
 // One reading per day per window: the first one seen that day, so the day's burn is a subtraction, not a fit.
 export function recordDayStart(previous, window, today) {
-  if (previous && previous.date === today && previous.resetsAt === window.resetsAt) return previous;
+  const bucket = (reset) => Number.isFinite(reset) ? Math.round(reset / 3_600_000) : undefined;
+  if (previous && previous.date === today && bucket(previous.resetsAt) === bucket(window.resetsAt)
+      && !(window.usedPercent < previous.usedPercent)) return previous;
   return { date: today, usedPercent: window.usedPercent, resetsAt: window.resetsAt };
 }
 

@@ -86,6 +86,7 @@ export default function modelAlias(pi: ExtensionAPI): void {
   async function persistUsage(snapshot: ReturnType<typeof parseClaudeRateLimit> | ReturnType<typeof parseCodexRateLimits>) {
     if (!snapshot) return;
     const pending: string[] = [];
+    const notificationContext = ctx?.hasUI ? ctx : undefined;
     await updateState(statePaths, (state) => {
       state.usage[snapshot.provider] = mergeUsage(state.usage[snapshot.provider], snapshot);
       const reset = snapshot.windows.filter((window) => window.limited && window.resetsAt).map((window) => window.resetsAt!);
@@ -98,14 +99,14 @@ export default function modelAlias(pi: ExtensionAPI): void {
       state.dayStart[snapshot.provider] ??= {};
       for (const window of snapshot.windows) {
         const warning = paceWarning({ window, snapshot, settings: config.settings, nowMs });
-        if (warning && !state.announced[warning.key]) {
+        if (notificationContext && warning && !state.announced[warning.key]) {
           state.announced[warning.key] = warning.expiresAt;
           pending.push(warning.message);
         }
         state.dayStart[snapshot.provider][window.id] = recordDayStart(state.dayStart[snapshot.provider][window.id], window, localDate(nowMs));
       }
     });
-    for (const message of pending) ctx?.ui.notify(`model-alias: ${message}; router then leaves it for user turns`, "warning");
+    for (const message of pending) notificationContext?.ui.notify(`model-alias: ${message}; router then leaves it for user turns`, "warning");
   }
 
   async function pollOpenCode(registry: ExtensionContext["modelRegistry"], ref: ReturnType<typeof parseModelRef>) {

@@ -237,7 +237,20 @@ test("pace warnings fire on forfeit for week-long windows only", () => {
   const hot = sevenDay(40, 654_400_000);
   const warned = paceWarning({ window: hot.windows[0], snapshot: hot, settings, nowMs: 654_400_000 });
   assert.match(warned.message, /^claude-bridge seven_day passes 75% \d{2}-\d{2} \d{2}:\d{2}, 33h0m before reset \(at 40%\)$/);
-  assert.equal(warned.expiresAt, 997_200_000);
+  assert.equal(warned.expiresAt, 1_000_800_000);
+  const stableReset = 1_000_800_000;
+  const before = { ...hot.windows[0], resetsAt: stableReset - 1 };
+  const after = { ...before, resetsAt: stableReset + 1 };
+  assert.equal(paceWarning({ window: before, snapshot: hot, settings, nowMs: 654_400_000 }).key,
+    paceWarning({ window: after, snapshot: hot, settings, nowMs: 654_400_000 }).key);
+
+  const over = sevenDay(80, 654_400_000);
+  assert.equal(paceWarning({ window: over.windows[0], snapshot: over, settings, nowMs: 654_400_000 }), undefined);
+
+  const belowFloor = sevenDay(52, 800_000_000);
+  assert.equal(paceWarning({ window: belowFloor.windows[0], snapshot: belowFloor, settings, nowMs: 800_000_000 }), undefined);
+  const override = { ...settings, providerForfeitAfterMs: { "claude-bridge": 1_000 } };
+  assert.ok(paceWarning({ window: belowFloor.windows[0], snapshot: belowFloor, settings: override, nowMs: 800_000_000 }));
 
   // 2% two hours into a seven-day window projects a 93h forfeit, so the utilization floor is what stays quiet.
   const early = sevenDay(2, 402_400_000);
@@ -276,6 +289,10 @@ test("the day record rolls over on a new day or a new window", () => {
   assert.deepEqual(recordDayStart({ date: "2026-12-03", usedPercent: 31, resetsAt: 999 }, window, "2026-12-03"), { date: "2026-12-03", usedPercent: 44, resetsAt: 1_000_000_000 });
   const kept = { date: "2026-12-03", usedPercent: 31, resetsAt: 1_000_000_000 };
   assert.equal(recordDayStart(kept, window, "2026-12-03"), kept);
+  const boundary = 1_000_800_000;
+  const jittered = { date: "2026-12-03", usedPercent: 31, resetsAt: boundary - 1 };
+  assert.equal(recordDayStart(jittered, { ...window, resetsAt: boundary + 1 }, "2026-12-03"), jittered);
+  assert.equal(recordDayStart({ date: "2026-12-03", usedPercent: 60 }, { ...window, resetsAt: undefined }, "2026-12-03").usedPercent, 44);
 });
 
 test("today's burn and the daily allowance are plain subtractions", () => {
