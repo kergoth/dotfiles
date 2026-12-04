@@ -157,6 +157,7 @@ darwin*)
     ;;
 *)
     if [ -e /etc/os-release ]; then
+        # shellcheck disable=SC1091
         DISTRO="$(. /etc/os-release && echo "$ID" | tr '[:upper:]' '[:lower:]')"
     else
         DISTRO=
