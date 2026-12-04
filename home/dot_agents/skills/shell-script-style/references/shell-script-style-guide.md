@@ -182,8 +182,8 @@ This document captures preferred Bash/POSIX shell scripting style.
       | sort \
       | head -n 20
 
-  test -f "$config" \
-      && load_config "$config"
+  command -v shfmt >/dev/null \
+      || die "shfmt is required"
   ```
 
 - Prefer multi-line `if` statements.
