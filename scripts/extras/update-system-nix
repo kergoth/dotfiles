@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Usage: update-system-nix [-n] [-v] [-q] [--version VERSION]
+#
+# Upgrade the system-wide Determinate Nix installation. That layer is
+# installed by scripts/setup-system-* and lives outside Home Manager, so
+# script/update never touches it.
+#
+# Options:
+#     --version VERSION   Version to install, passed to
+#                         `determinate-nixd upgrade --version`
+#     -n                  Dry run, show the command without running it
+#     -v                  Increase verbosity
+#     -q                  Decrease verbosity
+#     -h                  Show this help message
+
+set -euo pipefail
+
+scriptdir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=../common.sh
+. "$scriptdir/../common.sh" || exit 1
+
+dry_run=0
+verbosity=0
+target_version=
+
+usage() {
+    sed -n '/^# Usage:/,/^#     -h /p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+process_arguments() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --version)
+            if [ $# -lt 2 ]; then
+                die "Error: --version requires a version argument"
+            fi
+            target_version="$2"
+            shift
+            ;;
+        --version=*)
+            target_version="${1#--version=}"
+            ;;
+        -n | --dry-run)
+            dry_run=1
+            ;;
+        -v)
+            verbosity=$((verbosity + 1))
+            ;;
+        -q)
+            verbosity=$((verbosity - 1))
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            msg "Error: unknown option: %s" "$1"
+            usage >&2
+            exit 2
+            ;;
+        esac
+        shift
+    done
+}
+
+report_version() {
+    local status current latest
+
+    status="$(determinate-nixd version 2>/dev/null)" || return 1
+    if [ "$verbosity" -gt 0 ]; then
+        printf '%s\n' "$status" >&2
+    fi
+    current="$(printf '%s\n' "$status" | sed -n 's/^Determinate Nixd client version: //p')"
+    latest="$(printf '%s\n' "$status" | sed -n 's/^Latest version: //p')"
+
+    if [ -z "$current" ]; then
+        return 1
+    fi
+
+    current_version="$current"
+    # The daemon omits this line when the installed version is already the
+    # latest it advises.
+    latest_version="${latest:-$current}"
+}
+
+main() {
+    process_arguments "$@"
+
+    if ! has determinate-nixd; then
+        die "Error: determinate-nixd not found; this system does not run Determinate Nix"
+    fi
+
+    if ! report_version; then
+        die "Error: could not read the installed Determinate Nix version"
+    fi
+
+    msg "Installed Determinate Nix: %s" "$current_version"
+    msg "Latest advised by Determinate: %s" "$latest_version"
+
+    upgrade_command=(sudo determinate-nixd upgrade)
+
+    if [ -n "$target_version" ]; then
+        upgrade_command+=(--version "$target_version")
+        if [ "${target_version#v}" = "$current_version" ]; then
+            msg "Already on Determinate Nix %s, nothing to do" "$current_version"
+            return 0
+        fi
+    elif [ "$current_version" = "$latest_version" ]; then
+        msg "Determinate Nix is up to date"
+        return 0
+    fi
+
+    if [ "$dry_run" -eq 1 ]; then
+        if has python3; then
+            printf '❯ %s\n' "$(printcmd "${upgrade_command[@]}")" >&2
+        else
+            printf '❯ %s\n' "${upgrade_command[*]}" >&2
+        fi
+        return 0
+    fi
+
+    need_sudo
+    run "${upgrade_command[@]}"
+
+    if ! report_version; then
+        die "Error: could not read the Determinate Nix version after upgrading"
+    fi
+    msg "Now on Determinate Nix %s" "$current_version"
+}
+
+main "$@"
