@@ -252,18 +252,25 @@ def test_main_entrypoint_counts_only_active_lines_and_skips_libraries():
     assert no_findings(long_body + ":\n", kind=Kind.LIBRARY)
 
 
-def test_process_arguments_warns_at_first_active_getopts_without_definition():
+def test_process_arguments_warns_in_long_scripts_at_first_active_getopts():
+    header = "#!/usr/bin/env bash\nset -euo pipefail\n"
     body = (
         "# getopts h option\ncat <<'EOF'\ngetopts h option\nEOF\n"
         "while getopts h option; do\n    :\ndone\ngetopts q option\n"
     )
-    findings = check_one("echo 'process_arguments() { :; }'\n" + body)
+    short = header + "echo 'process_arguments() { :; }'\n" + body
+    at_threshold = short + ":\n" * (80 - len(source_context(short).active_lines))
+    assert no_findings(at_threshold)
+
+    long_script = at_threshold + "main() { :; }\n"
+    findings = check_one(long_script)
     assert [(f.rule_id, f.severity, f.line) for f in findings] == [
         ("structure/process-arguments", Severity.WARNING, 8),
     ]
-    assert no_findings("process_arguments() {\n" + body + "}\n")
-    assert no_findings("echo getopts\n")
-    assert no_findings(body, kind=Kind.LIBRARY)
+    defined = long_script.replace("echo 'process_arguments() { :; }'", "process_arguments() { :; }")
+    assert no_findings(defined)
+    assert no_findings(long_script.replace(body, "echo getopts\n" * 5))
+    assert no_findings(long_script, kind=Kind.LIBRARY)
 
 
 def test_local_mktemp_state_warns_about_exit_trap_scope():

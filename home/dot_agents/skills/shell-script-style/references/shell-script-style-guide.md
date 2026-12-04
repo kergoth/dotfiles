@@ -101,7 +101,7 @@ This document captures preferred Bash/POSIX shell scripting style.
 
 - Prefer `getopts` for argument parsing (built-in, portable, simple).
 - Use `getopt` only when long argument support (`--long-option`) is needed.
-- Parse arguments in dedicated `process_arguments()` function.
+- Parse arguments in dedicated `process_arguments()` function. Short scripts that skip `main()` may run a small `getopts` loop at top level instead.
 - Place `process_arguments()` immediately after `usage()` or `show_help()` to keep the usage comments and the implementation that uses them close together for easier maintenance.
 - Always support `-h` for help, which should call `usage()` or `show_help()` and exit 0.
 - Always support `-n` for dry run mode (sets `dry_run=1`).

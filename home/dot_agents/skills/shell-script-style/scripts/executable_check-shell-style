@@ -280,8 +280,12 @@ def _has_function_definition(context: SourceContext, name: str) -> bool:
     return any(definition.match(line) for line in context.active_lines.values())
 
 
+def _is_long_script(context: SourceContext) -> bool:
+    return context.file.kind is Kind.SCRIPT and len(context.active_lines) > 80
+
+
 def _check_main_entrypoint(context: SourceContext) -> Iterable[Finding]:
-    if context.file.kind is Kind.SCRIPT and len(context.active_lines) > 80:
+    if _is_long_script(context):
         if not _has_function_definition(context, "main"):
             yield _MAIN_ENTRYPOINT.finding(
                 context.file.path, None, "Define main() as the entry point for this long script."
@@ -289,7 +293,7 @@ def _check_main_entrypoint(context: SourceContext) -> Iterable[Finding]:
 
 
 def _check_process_arguments(context: SourceContext) -> Iterable[Finding]:
-    if context.file.kind is not Kind.SCRIPT:
+    if not _is_long_script(context):
         return
     for number, line in context.active_lines.items():
         if _GETOPTS_COMMAND.match(line):
