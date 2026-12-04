@@ -1,7 +1,7 @@
 import { appendFile, mkdir, open, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const EMPTY = () => ({ version: 1, targets: {}, usage: {} });
+const EMPTY = () => ({ version: 1, targets: {}, usage: {}, announced: {} });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function resolveStatePaths(env = process.env, agentDir) {
@@ -9,10 +9,17 @@ export function resolveStatePaths(env = process.env, agentDir) {
   return { dir, state: join(dir, "state.json"), lock: join(dir, "state.lock"), reaper: join(dir, "state.lock.reaper"), log: join(dir, "events.jsonl"), rotatedLog: join(dir, "events.previous.jsonl") };
 }
 
+// Announce keys live in shared state so a window stays quiet across sessions and subagent processes, not just
+// inside the one that first noticed it.
+export function pruneAnnounced(announced, nowMs) {
+  return Object.fromEntries(Object.entries(announced ?? {}).filter(([, expiresAt]) => Number(expiresAt) > nowMs));
+}
+
 export async function readState(path) {
   try {
     const value = JSON.parse(await readFile(path, "utf8"));
     if (!value || value.version !== 1 || typeof value.targets !== "object" || typeof value.usage !== "object") return EMPTY();
+    if (!value.announced || typeof value.announced !== "object" || Array.isArray(value.announced)) value.announced = {};
     return value;
   } catch { return EMPTY(); }
 }

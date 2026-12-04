@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { clampThinkingLevel, getSupportedThinkingLevels, isRetryableAssistantError, type AssistantMessage, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { advanceResume, availableTargets, branchRoutedTarget, classifyFailure, clearCooldowns, configuredTargets, formatStatus, formatUsage, filterResolvedTargets, mergeUsage, paceWarning, parseClaudeRateLimit, parseCodexRateLimits, parseConfig, parseModelRef, ownsSessionState, pendingRecoveryTarget, providerHardLimited, recordFailure, recordSuccess, recoveryAction, selectTarget, watchdogStillCurrent } from "./model-alias-core.js";
-import { appendEvent, readState, resolveStatePaths, updateState } from "./model-alias-store.js";
+import { appendEvent, pruneAnnounced, readState, resolveStatePaths, updateState } from "./model-alias-store.js";
 import { fetchClaudeUsage, fetchCodexUsage, fetchOpenCodeUsage } from "./model-alias-usage.js";
 
 const agentDir = getAgentDir();
@@ -83,20 +83,9 @@ export default function modelAlias(pi: ExtensionAPI): void {
     return Boolean(model) && registry.hasConfiguredAuth(model!);
   };
 
-  // Utilization readings arrive mid-turn, so pace has to be judged when they land rather than only when /alias renders them.
-  const announcePacing = (snapshot: NonNullable<ReturnType<typeof parseClaudeRateLimit> | ReturnType<typeof parseCodexRateLimits>>) => {
-    if (!ctx) return;
-    for (const window of snapshot.windows) {
-      const warning = paceWarning({ window, snapshot, settings: config.settings, nowMs: Date.now() });
-      if (!warning || announced.has(`pace:${warning.key}`)) continue;
-      if (announced.size > 200) announced.clear();
-      announced.add(`pace:${warning.key}`);
-      ctx.ui.notify(`model-alias: ${warning.message}; router then leaves it for user turns`, "warning");
-    }
-  };
-
   async function persistUsage(snapshot: ReturnType<typeof parseClaudeRateLimit> | ReturnType<typeof parseCodexRateLimits>) {
     if (!snapshot) return;
+    const pending: string[] = [];
     await updateState(statePaths, (state) => {
       state.usage[snapshot.provider] = mergeUsage(state.usage[snapshot.provider], snapshot);
       const reset = snapshot.windows.filter((window) => window.limited && window.resetsAt).map((window) => window.resetsAt!);
@@ -104,8 +93,16 @@ export default function modelAlias(pi: ExtensionAPI): void {
         const previous = state.targets[target];
         state.targets[target] = { failCount: Math.max(1, previous?.failCount ?? 0), successCount: 0, nextRetryAt: Math.max(previous?.nextRetryAt ?? 0, ...reset) };
       }
+      const nowMs = Date.now();
+      state.announced = pruneAnnounced(state.announced, nowMs);
+      for (const window of snapshot.windows) {
+        const warning = paceWarning({ window, snapshot, settings: config.settings, nowMs });
+        if (!warning || state.announced[warning.key]) continue;
+        state.announced[warning.key] = warning.expiresAt;
+        pending.push(warning.message);
+      }
     });
-    announcePacing(snapshot);
+    for (const message of pending) ctx?.ui.notify(`model-alias: ${message}; router then leaves it for user turns`, "warning");
   }
 
   async function pollOpenCode(registry: ExtensionContext["modelRegistry"], ref: ReturnType<typeof parseModelRef>) {

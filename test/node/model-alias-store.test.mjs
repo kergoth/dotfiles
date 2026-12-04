@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import test from "node:test";
 
-import { appendEvent, readState, resolveStatePaths, updateState } from "../../home/dot_pi/private_agent/extensions/model-alias/model-alias-store.js";
+import { appendEvent, pruneAnnounced, readState, resolveStatePaths, updateState } from "../../home/dot_pi/private_agent/extensions/model-alias/model-alias-store.js";
 
 const temp = () => mkdtemp(join(tmpdir(), "model-alias-store-"));
 
@@ -16,16 +16,30 @@ test("resolveStatePaths honors override", () => {
 
 test("readState recovers from missing and malformed state", async () => {
   const dir = await temp(); const paths = resolveStatePaths({ PI_MODEL_ALIAS_STATE_DIR: dir }, "/agent");
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {} });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {} });
   await writeFile(paths.state, "bad");
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {} });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {} });
+});
+
+test("state written before the announce ledger still loads", async () => {
+  const dir = await temp(); const paths = resolveStatePaths({ PI_MODEL_ALIAS_STATE_DIR: dir }, "/agent");
+  await writeFile(paths.state, JSON.stringify({ version: 1, targets: { "a/b": { failCount: 1 } }, usage: { "a/b": { capturedAt: 2, windows: [] } } }));
+  const state = await readState(paths.state);
+  assert.deepEqual(state.announced, {});
+  assert.deepEqual(state.targets, { "a/b": { failCount: 1 } });
+  assert.deepEqual(state.usage, { "a/b": { capturedAt: 2, windows: [] } });
+});
+
+test("announce keys expire with their window hour", () => {
+  assert.deepEqual(pruneAnnounced({ old: 1000, edge: 5000, fresh: 9000 }, 5000), { fresh: 9000 });
+  assert.deepEqual(pruneAnnounced(undefined, 5000), {});
 });
 
 test("updateState merges sequential changes and leaves no lock", async () => {
   const dir = await temp(); const paths = resolveStatePaths({ PI_MODEL_ALIAS_STATE_DIR: dir }, "/agent");
   await updateState(paths, (state) => { state.targets.a = { nextRetryAt: 1 }; });
   await updateState(paths, (state) => { state.usage.b = { capturedAt: 2, windows: [] }; });
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: { a: { nextRetryAt: 1 } }, usage: { b: { capturedAt: 2, windows: [] } } });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: { a: { nextRetryAt: 1 } }, usage: { b: { capturedAt: 2, windows: [] } }, announced: {} });
   assert.equal((await readdir(dir)).some((name) => name.includes("lock") || name.includes("tmp")), false);
 });
 
