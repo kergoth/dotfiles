@@ -316,7 +316,18 @@ export default function sessionNameExtension(pi: ExtensionAPI): void {
         .streamSimple(
           model,
           { systemPrompt, messages: [userMessage] },
-          { apiKey: auth.apiKey, headers: auth.headers, env: auth.env, signal: controller.signal, reasoning: 'off' as ThinkingLevel, maxTokens: 2048 },
+          {
+            // Providers behind a virtual model can key routing on the session. opencode-go rejects
+            // requests without the header this option produces (400 MissingSessionID), so omitting
+            // it silently degrades every title to the heuristic fallback.
+            sessionId: ctx.sessionManager.getSessionId(),
+            apiKey: auth.apiKey,
+            headers: auth.headers,
+            env: auth.env,
+            signal: controller.signal,
+            reasoning: 'off' as ThinkingLevel,
+            maxTokens: 2048,
+          },
         )
         .result();
       if (response.stopReason === 'error' || response.stopReason === 'aborted') return null;
