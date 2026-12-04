@@ -490,7 +490,7 @@ def _run_shfmt(
     buffered: Optional[list[WriteDiagnostic]] = None,
 ) -> int:
     dialect = "bash" if source.dialect is Dialect.BASH else "posix"
-    args = ["shfmt", "-i", "4", "-w" if write else "-d", "-ln", dialect]
+    args = ["shfmt", "-i", "4", "-w" if write else "-d", "-ci", "-ln", dialect]
     return _run_tool(args, source.path, buffered=buffered)
 
 

@@ -716,7 +716,7 @@ def test_external_tools_use_pinned_flags_for_the_resolved_dialect(
     assert stub_tools.calls() == [
         ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s", dialect,
          *shellcheck_exclusions, str(path)],
-        ["shfmt", "-i", "4", "-d", "-ln", fmt_dialect, str(path)],
+        ["shfmt", "-i", "4", "-d", "-ci", "-ln", fmt_dialect, str(path)],
     ]
 
 
@@ -825,13 +825,13 @@ def test_fix_reports_only_changed_bytes_and_rechecks_reloaded_sources(tmp_path, 
     paths = (changed, unchanged, line_endings)
     shellcheck = ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s"]
     assert stub_tools.calls() == [
-        *[["shfmt", "-i", "4", "-w", "-ln", "posix", str(path)] for path in paths],
+        *[["shfmt", "-i", "4", "-w", "-ci", "-ln", "posix", str(path)] for path in paths],
         [*shellcheck, "bash", "-e", "SC2143", str(changed)],
-        ["shfmt", "-i", "4", "-d", "-ln", "bash", str(changed)],
+        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "bash", str(changed)],
         [*shellcheck, "sh", str(unchanged)],
-        ["shfmt", "-i", "4", "-d", "-ln", "posix", str(unchanged)],
+        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "posix", str(unchanged)],
         [*shellcheck, "sh", str(line_endings)],
-        ["shfmt", "-i", "4", "-d", "-ln", "posix", str(line_endings)],
+        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "posix", str(line_endings)],
     ]
 
 

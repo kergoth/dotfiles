@@ -142,12 +142,12 @@ This document captures preferred Bash/POSIX shell scripting style.
 
   save () {
       case "$1" in
-      *\'*)
-          saved="$saved $(quote "$1")"
-          ;;
-      *)
-          saved="$saved '$1'"
-          ;;
+          *\'*)
+              saved="$saved $(quote "$1")"
+              ;;
+          *)
+              saved="$saved '$1'"
+              ;;
       esac
   }
 
@@ -155,13 +155,13 @@ This document captures preferred Bash/POSIX shell scripting style.
   saved=""
   while [ $# -gt 0 ]; do
       case "$1" in
-      --keep)
-          shift
-          ;;
-      *)
-          save "$1"
-          shift
-          ;;
+          --keep)
+              shift
+              ;;
+          *)
+              save "$1"
+              shift
+              ;;
       esac
   done
 
@@ -173,7 +173,7 @@ This document captures preferred Bash/POSIX shell scripting style.
 
 ## Formatting
 
-- 4-space indentation.
+- Indent by four spaces. Indent patterns one level inside `case` (`shfmt -ci`).
 - Avoid dense one-liners and semicolon chains.
 - Prefer multi-line `if` statements.
 - Redirection operators: no space between operator and target (`>/dev/null`, `2>&1`, `>>file`).
