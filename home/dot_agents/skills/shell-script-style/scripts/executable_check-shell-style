@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+import sys
+
+# Keep Python 3.6 able to reach this guard before importing dataclasses.
+if sys.version_info < (3, 9):
+    print("check-shell-style: requires Python 3.9 or newer", file=sys.stderr)
+    sys.exit(2)
+
+import argparse
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, replace
+from enum import Enum
+from pathlib import Path
+from typing import Collection, Optional, Sequence, Union
+
+
+class Dialect(str, Enum):
+    BASH = "bash"
+    SH = "sh"
+
+
+class Kind(str, Enum):
+    SCRIPT = "script"
+    LIBRARY = "library"
+
+
+@dataclass(frozen=True)
+class Options:
+    strict: bool = False
+    fix: bool = False
+    kind: Kind = Kind.SCRIPT
+    dialect: Optional[Dialect] = None
+    name: Optional[str] = None
+    files: tuple[Path, ...] = ()
+
+
+class PreflightError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    path: Path
+    text: str
+    dialect: Dialect
+    kind: Kind
+    logical_name: str
+    exemptions: frozenset[str]
+
+
+_SHEBANGS = {
+    "#!/usr/bin/env bash": Dialect.BASH,
+    "#!/bin/bash": Dialect.BASH,
+    "#!/usr/bin/bash": Dialect.BASH,
+    "#!/bin/sh": Dialect.SH,
+    "#!/usr/bin/sh": Dialect.SH,
+    "#!/usr/bin/env sh": Dialect.SH,
+}
+_EXEMPTION_PREFIX = "# check-shell-style: disable="
+
+
+def _parse_options(argv: Optional[Sequence[str]]) -> Options:
+    parser = argparse.ArgumentParser(
+        prog="check-shell-style",
+        description="Check shell scripts and sourced libraries.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--strict", action="store_true", help="treat style warnings as errors")
+    parser.add_argument("--fix", action="store_true", help="apply shfmt before checking")
+    parser.add_argument(
+        "--kind",
+        choices=[kind.value for kind in Kind],
+        default=Kind.SCRIPT.value,
+        help="classify inputs as scripts (default) or sourced libraries",
+    )
+    parser.add_argument(
+        "--dialect",
+        choices=[dialect.value for dialect in Dialect],
+        help="override dialect detection from the shebang",
+    )
+    parser.add_argument("--name", metavar="BASENAME", help="override the basename for one input")
+    parser.add_argument("files", metavar="FILE", type=Path, nargs="+", help="shell source files")
+    args = parser.parse_args(argv)
+    if args.name is not None and len(args.files) != 1:
+        parser.error("--name requires exactly one file")
+    return Options(
+        strict=args.strict,
+        fix=args.fix,
+        kind=Kind(args.kind),
+        dialect=Dialect(args.dialect) if args.dialect is not None else None,
+        name=args.name,
+        files=tuple(args.files),
+    )
+
+
+def _load_exemptions(path: Path, text: str, known_rule_ids: Collection[str]) -> frozenset[str]:
+    exemptions = set()
+    for line_number, line in enumerate(text.split("\n"), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        if not line.startswith("#"):
+            break
+        if not line.startswith(_EXEMPTION_PREFIX):
+            continue
+        rule_id = line[len(_EXEMPTION_PREFIX):].strip()
+        if not rule_id or rule_id not in known_rule_ids or any(c in rule_id for c in "*?[]"):
+            raise PreflightError(f"{path}:{line_number}: invalid exemption rule ID {rule_id!r}")
+        exemptions.add(rule_id)
+    return frozenset(exemptions)
+
+
+def _load_source(path: Path, options: Options, known_rule_ids: Collection[str]) -> SourceFile:
+    try:
+        if not path.is_file():
+            raise PreflightError(f"{path}: not a regular file")
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError as error:
+        raise PreflightError(f"{path}: cannot read source: {error.strerror}") from error
+    dialect = options.dialect or _SHEBANGS.get(text.partition("\n")[0])
+    if dialect is None:
+        raise PreflightError(
+            f"{path}: unsupported or missing shebang; specify --dialect=bash or --dialect=sh"
+        )
+    return SourceFile(
+        path=path,
+        text=text,
+        dialect=dialect,
+        kind=options.kind,
+        logical_name=options.name if options.name is not None else path.name,
+        exemptions=_load_exemptions(path, text, known_rule_ids),
+    )
+
+
+def load_sources(options: Options, known_rule_ids: Collection[str]) -> list[SourceFile]:
+    return [_load_source(path, options, known_rule_ids) for path in options.files]
+
+
+WriteDiagnostic = Union[subprocess.CompletedProcess, str]
+
+
+def _report_error(
+    error: Union[str, PreflightError], buffered: Optional[list[WriteDiagnostic]] = None,
+) -> int:
+    message = f"check-shell-style: {error}"
+    if buffered is None:
+        print(message, file=sys.stderr)
+    else:
+        buffered.append(message)
+    return 2
+
+
+def _forward_tool_output(result: subprocess.CompletedProcess) -> None:
+    if result.stdout:
+        sys.stdout.buffer.write(result.stdout)
+        sys.stdout.buffer.flush()
+    if result.stderr:
+        sys.stderr.buffer.write(result.stderr)
+        sys.stderr.buffer.flush()
+
+
+def _run_tool(
+    args: list[str],
+    path: Path,
+    *,
+    env: Optional[dict[str, str]] = None,
+    buffered: Optional[list[WriteDiagnostic]] = None,
+) -> int:
+    filename = str(path)
+    if filename.startswith("-"):
+        filename = "./" + filename
+    try:
+        result = subprocess.run([*args, filename], capture_output=True, env=env)
+    except OSError as error:
+        return _report_error(f"{path}: cannot run {args[0]}: {error.strerror}", buffered)
+    if buffered is None:
+        _forward_tool_output(result)
+    else:
+        buffered.append(result)
+    return result.returncode if result.returncode in (0, 1) else 2
+
+
+def _run_shellcheck(source: SourceFile) -> int:
+    args = ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s", source.dialect.value]
+    if source.dialect is Dialect.BASH:
+        args.extend(["-e", "SC2143"])
+    env = os.environ.copy()
+    env.pop("SHELLCHECK_OPTS", None)
+    return _run_tool(args, source.path, env=env)
+
+
+def _run_shfmt(
+    source: SourceFile,
+    *,
+    write: bool = False,
+    buffered: Optional[list[WriteDiagnostic]] = None,
+) -> int:
+    dialect = "bash" if source.dialect is Dialect.BASH else "posix"
+    args = ["shfmt", "-i", "4", "-w" if write else "-d", "-ln", dialect]
+    return _run_tool(args, source.path, buffered=buffered)
+
+
+def _format_source(source: SourceFile, buffered: list[WriteDiagnostic]) -> int:
+    try:
+        before = source.path.read_bytes()
+        status = _run_shfmt(source, write=True, buffered=buffered)
+        after = source.path.read_bytes()
+    except OSError as error:
+        return _report_error(
+            f"{source.path}: cannot compare file before and after shfmt: {error.strerror}", buffered,
+        )
+    if before != after:
+        print(f"rewrote {source.path}", file=sys.stderr)
+    return status
+
+
+def run_checks(sources: Sequence[SourceFile], options: Options, rules: Sequence["Rule"] = ()) -> int:
+    missing_tools = [tool for tool in ("shellcheck", "shfmt") if shutil.which(tool) is None]
+    if missing_tools:
+        return _report_error(f"required tools not found on PATH: {', '.join(missing_tools)}")
+
+    status = 0
+    write_diagnostics = None
+    if options.fix:
+        write_diagnostics = []
+        for source in sources:
+            buffered = []
+            status = max(status, _format_source(source, buffered))
+            write_diagnostics.append(buffered)
+        options = replace(options, fix=False)
+        known_rule_ids = {rule.id for rule in rules}
+
+    for index, source in enumerate(sources):
+        if write_diagnostics is not None:
+            for diagnostic in write_diagnostics[index]:
+                if isinstance(diagnostic, str):
+                    print(diagnostic, file=sys.stderr)
+                else:
+                    _forward_tool_output(diagnostic)
+            try:
+                source = _load_source(source.path, options, known_rule_ids)
+            except PreflightError as error:
+                status = _report_error(error)
+                continue
+        status = max(status, _run_shellcheck(source), _run_shfmt(source))
+    return status
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    try:
+        options = _parse_options(argv)
+    except SystemExit as error:
+        return error.code
+    try:
+        return run_checks(load_sources(options, known_rule_ids=()), options)
+    except PreflightError as error:
+        return _report_error(error)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
