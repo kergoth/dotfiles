@@ -175,6 +175,17 @@ This document captures preferred Bash/POSIX shell scripting style.
 
 - Indent by four spaces. Indent patterns one level inside `case` (`shfmt -ci`).
 - Avoid dense one-liners and semicolon chains.
+- Keep a pipeline or `&&`/`||` chain on one line when it fits. When it doesn't, break it one stage per line and start each continuation line with the operator (`shfmt -bn`), so the stages line up in one column:
+
+  ```bash
+  git ls-files -- '*.sh' \
+      | sort \
+      | head -n 20
+
+  test -f "$config" \
+      && load_config "$config"
+  ```
+
 - Prefer multi-line `if` statements.
 - Redirection operators: no space between operator and target (`>/dev/null`, `2>&1`, `>>file`).
   - Exception: When redirecting stdin with `<`, a space may be used for clarity in complex commands, but no space is also acceptable.

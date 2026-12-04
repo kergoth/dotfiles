@@ -36,6 +36,20 @@ load_sources = checker.load_sources
 main = checker.main
 
 
+# Written out independently of the checker so a wrong flag there fails the tests.
+def shellcheck_call(dialect: str, path: Path) -> list[str]:
+    exclusions = ["-e", "SC2143"] if dialect == "bash" else []
+    return [
+        "shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s", dialect,
+        *exclusions, str(path),
+    ]
+
+
+def shfmt_call(mode: str, dialect: str, path: Path) -> list[str]:
+    language = "bash" if dialect == "bash" else "posix"
+    return ["shfmt", "-i", "4", mode, "-ci", "-bn", "-ln", language, str(path)]
+
+
 def source_context(
     text: str, *, kind: Kind = Kind.SCRIPT, dialect: Dialect = Dialect.BASH,
 ) -> "checker.SourceContext":
@@ -697,27 +711,23 @@ def test_script_without_shebang_fails_style_when_dialect_is_explicit(tmp_path, s
 
 
 @pytest.mark.parametrize(
-    ("shebang", "options", "dialect", "fmt_dialect", "shellcheck_exclusions"),
+    ("shebang", "options", "dialect"),
     [
-        ("#!/usr/bin/env bash", [], "bash", "bash", ["-e", "SC2143"]),
-        ("#!/bin/sh", [], "sh", "posix", []),
-        ("#!/usr/bin/env bash", ["--dialect=sh"], "sh", "posix", []),
-        ("#!/bin/sh", ["--dialect=bash"], "bash", "bash", ["-e", "SC2143"]),
-        (None, ["--kind=library", "--dialect=bash"], "bash", "bash", ["-e", "SC2143"]),
+        ("#!/usr/bin/env bash", [], "bash"),
+        ("#!/bin/sh", [], "sh"),
+        ("#!/usr/bin/env bash", ["--dialect=sh"], "sh"),
+        ("#!/bin/sh", ["--dialect=bash"], "bash"),
+        (None, ["--kind=library", "--dialect=bash"], "bash"),
     ],
 )
 def test_external_tools_use_pinned_flags_for_the_resolved_dialect(
-    tmp_path, stub_tools, shebang, options, dialect, fmt_dialect, shellcheck_exclusions,
+    tmp_path, stub_tools, shebang, options, dialect,
 ):
     safety = "set -euo pipefail\n" if dialect == "bash" else "set -eu\n"
     path = write_file(tmp_path, "source", (shebang + "\n" + safety if shebang else "") + "echo hi\n")
     result = stub_tools.run(*options, path)
     assert result.returncode == (1 if options and shebang else 0), result.stderr
-    assert stub_tools.calls() == [
-        ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s", dialect,
-         *shellcheck_exclusions, str(path)],
-        ["shfmt", "-i", "4", "-d", "-ci", "-ln", fmt_dialect, str(path)],
-    ]
+    assert stub_tools.calls() == [shellcheck_call(dialect, path), shfmt_call("-d", dialect, path)]
 
 
 def test_relative_path_starting_with_dash_is_not_a_tool_option(tmp_path, stub_tools, monkeypatch):
@@ -823,15 +833,14 @@ def test_fix_reports_only_changed_bytes_and_rechecks_reloaded_sources(tmp_path, 
     assert os.fsencode(unchanged) not in result.stderr
 
     paths = (changed, unchanged, line_endings)
-    shellcheck = ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s"]
     assert stub_tools.calls() == [
-        *[["shfmt", "-i", "4", "-w", "-ci", "-ln", "posix", str(path)] for path in paths],
-        [*shellcheck, "bash", "-e", "SC2143", str(changed)],
-        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "bash", str(changed)],
-        [*shellcheck, "sh", str(unchanged)],
-        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "posix", str(unchanged)],
-        [*shellcheck, "sh", str(line_endings)],
-        ["shfmt", "-i", "4", "-d", "-ci", "-ln", "posix", str(line_endings)],
+        *[shfmt_call("-w", "sh", path) for path in paths],
+        shellcheck_call("bash", changed),
+        shfmt_call("-d", "bash", changed),
+        shellcheck_call("sh", unchanged),
+        shfmt_call("-d", "sh", unchanged),
+        shellcheck_call("sh", line_endings),
+        shfmt_call("-d", "sh", line_endings),
     ]
 
 
