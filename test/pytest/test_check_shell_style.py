@@ -47,7 +47,7 @@ def shellcheck_call(dialect: str, path: Path) -> list[str]:
 
 def shfmt_call(mode: str, dialect: str, path: Path) -> list[str]:
     language = "bash" if dialect == "bash" else "posix"
-    return ["shfmt", "-i", "4", mode, "-ci", "-bn", "-ln", language, str(path)]
+    return ["shfmt", "-i", "4", mode, "-ci", "-bn", "-s", "-ln", language, str(path)]
 
 
 def source_context(

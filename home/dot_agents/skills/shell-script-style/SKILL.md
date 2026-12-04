@@ -19,7 +19,7 @@ Use this skill to keep user-owned shell scripts aligned with the local shell sty
    - Use the full structure for moderate or complex scripts.
    - Keep genuinely tiny wrappers or filters minimal when the guide explicitly allows it.
    - Skip `process_arguments()` for scripts that only forward positional arguments (no switches/dry-run knobs) to another tool (e.g., `@/Users/kergoth/bin/list-chezmoi-repos`) and, more generally, for “hello world”–style utilities that only consume arguments/produce output without any options to encode. Short scripts that skip `main()` may also parse a few options with a top-level `getopts` loop.
-6. Before finishing, invoke `scripts/check-shell-style` directly, relative to the skill directory. Use `--strict` when warnings should fail the check and `--fix` only when formatting edits are authorized.
+6. Before finishing, invoke `scripts/check-shell-style` directly, relative to the skill directory. Use `--strict` when warnings should fail the check and `--fix` only when formatting and simplification edits are authorized.
    - Check and fix source files, not rendered chezmoi targets. For templates, check a rendered copy read-only and make corrections in the template source.
    - When the input filename differs from the logical script name, pass `--name=BASENAME` for that input.
    - For an intentional exception, add a directive such as `# check-shell-style: disable=structure/main-entrypoint` to the top comment header. It affects only custom findings, not ShellCheck or shfmt diagnostics.

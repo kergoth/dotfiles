@@ -110,7 +110,7 @@ def _parse_options(argv: Optional[Sequence[str]]) -> Options:
         allow_abbrev=False,
     )
     parser.add_argument("--strict", action="store_true", help="treat style warnings as errors")
-    parser.add_argument("--fix", action="store_true", help="apply shfmt before checking")
+    parser.add_argument("--fix", action="store_true", help="apply shfmt formatting and simplification before checking")
     parser.add_argument(
         "--kind",
         choices=[kind.value for kind in Kind],
@@ -494,7 +494,7 @@ def _run_shfmt(
     buffered: Optional[list[WriteDiagnostic]] = None,
 ) -> int:
     dialect = "bash" if source.dialect is Dialect.BASH else "posix"
-    args = ["shfmt", "-i", "4", "-w" if write else "-d", "-ci", "-bn", "-ln", dialect]
+    args = ["shfmt", "-i", "4", "-w" if write else "-d", "-ci", "-bn", "-s", "-ln", dialect]
     return _run_tool(args, source.path, buffered=buffered)
 
 

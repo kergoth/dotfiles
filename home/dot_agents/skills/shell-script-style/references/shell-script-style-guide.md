@@ -187,6 +187,7 @@ This document captures preferred Bash/POSIX shell scripting style.
   ```
 
 - Prefer multi-line `if` statements.
+- Use the simplest equivalent syntax (`shfmt -s`): no quotes inside `[[ ]]` where they don't change the meaning, `==` rather than `=` in `[[ ]]`, `-z` rather than `! -n`, no `$` on plain variables or redundant parentheses in arithmetic, and no subshell nested directly inside `$( )`. Write `[[ $name == foo ]]` and `((count > 3))`. Keep quotes on the right side of `==` and `=~`, where removing them turns a literal string into a pattern.
 - Redirection operators: no space between operator and target (`>/dev/null`, `2>&1`, `>>file`).
   - Exception: When redirecting stdin with `<`, a space may be used for clarity in complex commands, but no space is also acceptable.
 
@@ -454,5 +455,5 @@ This document captures preferred Bash/POSIX shell scripting style.
 
 - For executable scripts, avoid `.sh` suffixes and prefer dashes instead of underscores in filenames. Sourced libraries may retain names such as `common.sh`.
 - Check scripts with the `shellcheck` tool to identify common issues.
-- Prefer the `shfmt` tool to format the script.
+- Format with `shfmt -i 4 -ci -bn -s`, the settings `check-shell-style` uses.
 - **When complexity grows too far**: If a shell script is becoming overly complex, difficult to maintain, or requiring workarounds for shell limitations (such as complex signal handling, intricate data structures, or sophisticated error recovery), it's time to switch to Python instead of shell.
