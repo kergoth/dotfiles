@@ -8,8 +8,8 @@
 # With --update-inputs: bumps the named flake inputs before building
 #   (nix flake update <inputs>). Called by script/update.
 #
-# The "before" baseline is always built from the current committed config
-# (after chezmoi apply), so the diff reflects only the intended change.
+# The "before" baseline is the active generation, so the diff shows what
+# activation changes relative to what is currently running.
 
 set -euo pipefail
 
@@ -102,19 +102,17 @@ configuration="$USER"
 home_manager_dir="$HOME/.config/home-manager"
 package="$home_manager_dir#homeConfigurations.$configuration.activationPackage"
 
-# Build "before" from current disk state — before applying any changes.
-# This is the correct baseline whether called standalone (user edits home.nix)
-# or from script/update (chezmoi update -R already applied remote changes).
-echo >&2 "Building current Home Manager generation"
-before_path=""
-if [ -f "$home_manager_dir/flake.nix" ]; then
-    nix build --no-link "$package" 2>/dev/null \
-        && before_path=$(nix path-info "$package" 2>/dev/null) || :
-fi
-if [ -z "$before_path" ]; then
-    # No existing build (first run or broken state) — fall back to active generation
-    before_path=$(hm generations 2>/dev/null | head -n 1 | cut -d" " -f7) || :
-fi
+# Baseline is the active generation rather than a build of the working tree.
+# A channel switch makes the tree resolve to the target before anything runs,
+# so both builds match and the no-change guard below skips activation. The
+# listing is ordered by link mtime, so a rollback leaves the active entry
+# below a newer one and only the marker identifies it.
+echo >&2 "Reading active Home Manager generation"
+generations_output="$(hm generations 2>/dev/null)" || :
+before_path="$(printf '%s\n' "$generations_output" | grep -m 1 '(current)' | cut -d" " -f7)" || :
+[ -n "$before_path" ] \
+    || before_path="$(printf '%s\n' "$generations_output" | head -n 1 | cut -d" " -f7)" \
+    || :
 
 if [ "$dry_run" -eq 1 ]; then
     candidate_dir="$tmpdir/home-manager"
@@ -149,13 +147,13 @@ nix build --no-link "$after_package"
 after_path=$(nix path-info "$after_package")
 
 # Early exit if no generation change
-if [ "$before_path" = "$after_path" ]; then
+if [ -n "$before_path" ] && [ "$before_path" = "$after_path" ]; then
     echo >&2 "No change to Home Manager generation"
     exit 0
 fi
 
 # Diff the two generations
-if command -v nvd >/dev/null 2>&1; then
+if [ -n "$before_path" ] && command -v nvd >/dev/null 2>&1; then
     nvd diff "$before_path" "$after_path" | tee "$tmpfile"
 fi
 

@@ -12,11 +12,27 @@ def write_executable(path: pathlib.Path, content: str) -> None:
     path.chmod(0o755)
 
 
-def test_home_manager_switch_dry_run_previews_without_mutating(tmp_path):
+def fake_toolchain(
+    tmp_path: pathlib.Path,
+    generations: list[tuple[str, bool]],
+    target_generation: str,
+    tree_generation: str,
+) -> tuple[dict[str, str], pathlib.Path]:
+    """Build a fake toolchain. Returns (env, call log path).
+
+    ``generations`` is an ordered list of (store path, is current) pairs,
+    matching the order `home-manager generations` prints.
+    """
     home = tmp_path / "home"
     home_manager = home / ".config/home-manager"
     fake_bin = tmp_path / "bin"
     log = tmp_path / "calls.log"
+
+    listing = "\n".join(
+        f"2026-01-01 00:00 : id {index + 1} -> {path}"
+        + (" (current)" if is_current else "")
+        for index, (path, is_current) in enumerate(generations)
+    )
 
     home_manager.mkdir(parents=True)
     fake_bin.mkdir()
@@ -27,31 +43,12 @@ def test_home_manager_switch_dry_run_previews_without_mutating(tmp_path):
         f"""#!/usr/bin/env bash
 set -euo pipefail
 printf 'nix %s\\n' "$*" >>{log}
-cmd=""
-for arg in "$@"; do
-    case "$arg" in
-    build|path-info|flake)
-        cmd="$arg"
-        break
-        ;;
-    esac
-done
-case "$cmd" in
-build)
-    exit 0
+case "$*" in
+*path-info*path:*)
+    printf '{target_generation}\\n'
     ;;
-path-info)
-    if [[ "$*" == *path:* ]]; then
-        printf '/nix/store/after\\n'
-    else
-        printf '/nix/store/before\\n'
-    fi
-    ;;
-flake)
-    exit 0
-    ;;
-*)
-    exit 0
+*path-info*)
+    printf '{tree_generation}\\n'
     ;;
 esac
 """,
@@ -68,6 +65,9 @@ printf 'chezmoi %s\\n' "$*" >>{log}
         f"""#!/usr/bin/env bash
 set -euo pipefail
 printf 'home-manager %s\\n' "$*" >>{log}
+if [ "$1" = generations ]; then
+    printf '%s\\n' '{listing}'
+fi
 """,
     )
     write_executable(
@@ -108,8 +108,11 @@ printf 'jj %s\\n' "$*" >>{log}
             "USER": "tester",
         }
     )
+    return env, log
 
-    result = subprocess.run(
+
+def run_dry_run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [
             str(SCRIPT),
             "--dry-run",
@@ -123,6 +126,17 @@ printf 'jj %s\\n' "$*" >>{log}
         text=True,
     )
 
+
+def test_home_manager_switch_dry_run_previews_without_mutating(tmp_path):
+    env, log = fake_toolchain(
+        tmp_path,
+        generations=[("/nix/store/before", True)],
+        target_generation="/nix/store/after",
+        tree_generation="/nix/store/before",
+    )
+
+    result = run_dry_run(env)
+
     calls = log.read_text() if log.exists() else ""
 
     assert result.returncode == 0, result.stderr
@@ -134,3 +148,42 @@ printf 'jj %s\\n' "$*" >>{log}
     assert "chezmoi re-add" not in calls
     assert "chezmoi apply" not in calls
     assert "nix-env --delete-generations old" not in calls
+
+
+def test_home_manager_switch_previews_channel_switch(tmp_path):
+    """A channel switch resolves the tree to the target before anything runs."""
+    env, log = fake_toolchain(
+        tmp_path,
+        generations=[("/nix/store/running", True)],
+        target_generation="/nix/store/target",
+        tree_generation="/nix/store/target",
+    )
+
+    result = run_dry_run(env)
+
+    calls = log.read_text() if log.exists() else ""
+
+    assert result.returncode == 0, result.stderr
+    assert "nvd diff /nix/store/running /nix/store/target" in calls
+    assert "No change to Home Manager generation" not in result.stderr
+    assert calls.count("build --no-link") == 1
+    assert "home-manager switch" not in calls
+    assert "git commit" not in calls
+
+
+def test_home_manager_switch_uses_current_generation_after_rollback(tmp_path):
+    """A rolled-back machine lists a newer generation above the active one."""
+    env, log = fake_toolchain(
+        tmp_path,
+        generations=[("/nix/store/newer", False), ("/nix/store/running", True)],
+        target_generation="/nix/store/target",
+        tree_generation="/nix/store/target",
+    )
+
+    result = run_dry_run(env)
+
+    calls = log.read_text() if log.exists() else ""
+
+    assert result.returncode == 0, result.stderr
+    assert "nvd diff /nix/store/running /nix/store/target" in calls
+    assert "No change to Home Manager generation" not in result.stderr
