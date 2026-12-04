@@ -108,7 +108,7 @@ exposure.
 | Chezmoi template syntax | `scripts/chezmoi-execute-template <template>` |
 | Managed target rendering | `chezmoi cat --source-path <source-path>` |
 | Final rendered home-directory change | `chezmoi diff`, and optionally `chezmoi apply` followed by live target inspection |
-| Shell script | `sh -n <script>` and ShellCheck when available |
+| Shell script | `check-shell-style`; render chezmoi templates for read-only checks and make fixes to source |
 | PowerShell script | Render the template and run PSScriptAnalyzer when available |
 | Python helper | `./script/test -p test/pytest/<test_file>.py` |
 | Cram scenario | `./script/test -t test/cram/<suite>` |

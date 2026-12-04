@@ -133,11 +133,11 @@ This document captures preferred Bash/POSIX shell scripting style.
 - When a POSIX sh wrapper needs to consume only some arguments but later replay or reorder the remainder, saving and restoring the positional args can help keep the logic linear.
 - Use the `saved` string and `eval set -- "$saved"` approach rather than manipulating `$@` directly; bash scripts should prefer arrays instead.
 
-  ```bash
+  ```sh
   quote(){
       sed -e "s,','\\\\'',g; 1s,^,',; \$s,\$,',;" <<'EOF'
-$1
-EOF
+  $1
+  EOF
   }
 
   save () {
@@ -151,8 +151,7 @@ EOF
       esac
   }
 
-## Usage pattern
-
+  # Usage pattern
   saved=""
   while [ $# -gt 0 ]; do
       case "$1" in
@@ -168,7 +167,8 @@ EOF
 
   eval set -- "$saved"
 
-  ```text
+  ```
+
 - Quote the captured arguments carefully as shown so `eval set --` may restore them faithfully.
 
 ## Formatting
@@ -189,12 +189,13 @@ EOF
 - Avoid camelCase in variable names.
 - Only use uppercase in variable names for globals, and even then primarily for exported variables, not global state.
 - One variable per line in declarations at the start of each function.
-- Prefer `local var=value` over `local var` followed by `var=value`, except when the value uses command substitution `$()` which would suppress error codes with `set -e`.
+- In Bash, prefer `local var=value` over `local var` followed by `var=value`, except when the value uses command substitution `$()`: `local` would mask the substitution's exit status even with `set -e`.
 
 ## Temporary Files and Cleanup
 
 - Don't create temporary files in functions. Dealing with cleanup and signal handlers in functions isn't particularly portable and is often error prone.
 - Instead, create a global `tmpdir` with an EXIT signal handler to clean up the entire folder unconditionally:
+
   ```bash
   tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/myapp.XXXXXX")
   trap 'rm -rf "$tmpdir"' EXIT
@@ -253,7 +254,7 @@ EOF
     ```
 
     The `--` is necessary: without it, a format string that starts with `-` (e.g. `"--- section ---"`) is misinterpreted by `printf` as a flag.
-  - `msg_color()` - Color support with NO_COLOR/COLOR checks:
+  - `msg_color()` - Bash example with NO_COLOR/COLOR checks:
 
     ```bash
     msg_color() {
@@ -328,7 +329,7 @@ EOF
   print(subprocess.list2cmdline(sys.argv[1:]))
   ```
 
-- For commands that should always run (not subject to dry-run), use `run_always()`:
+- For commands that should always run (not subject to dry-run), use `run_always()`. Bash example:
 
   ```bash
   run_always() {
@@ -369,7 +370,18 @@ EOF
 
 ### Function Practices
 
-- Use local variables inside all functions.
+- In Bash, use `local` for variables that should be scoped to the function.
+- POSIX `sh` has no standard `local`. Use a subshell function body when isolating variable assignments or other shell state is appropriate. When state must remain visible to the caller, use function-prefixed names to avoid collisions.
+
+  ```sh
+  show_directory_usage() (
+      directory=$1
+      cd "$directory" || exit
+      printf 'Directory: %s\n' "$(pwd -P)"
+      du -sk .
+  )
+  ```
+
 - Avoid trivial wrapper functions around obvious commands.
 
 ### File System and State
@@ -429,8 +441,7 @@ EOF
 
 ### Miscellaneous
 
-- Avoid `.sh` suffixes in filenames.
-- Prefer dashes instead of underscores in script filenames.
+- For executable scripts, avoid `.sh` suffixes and prefer dashes instead of underscores in filenames. Sourced libraries may retain names such as `common.sh`.
 - Check scripts with the `shellcheck` tool to identify common issues.
 - Prefer the `shfmt` tool to format the script.
 - **When complexity grows too far**: If a shell script is becoming overly complex, difficult to maintain, or requiring workarounds for shell limitations (such as complex signal handling, intricate data structures, or sophisticated error recovery), it's time to switch to Python instead of shell.

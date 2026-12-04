@@ -15,17 +15,17 @@ from typing import Optional
 import pytest
 
 
-CHECKER = (
-    Path(__file__).resolve().parents[2]
-    / "home/dot_agents/skills/shell-script-style/scripts/executable_check-shell-style"
-)
+ROOT = Path(__file__).resolve().parents[2]
+SKILL_DIR = ROOT / "home/dot_agents/skills/shell-script-style"
+CHECKER = SKILL_DIR / "scripts/executable_check-shell-style"
 spec = importlib.util.spec_from_file_location(
     "check_shell_style", CHECKER, loader=SourceFileLoader("check_shell_style", str(CHECKER))
 )
 assert spec is not None and spec.loader is not None
 checker = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = checker
-spec.loader.exec_module(checker)
+# An import cache beside the checker would be treated as managed by chezmoi.
+exec(compile(CHECKER.read_bytes(), str(CHECKER), "exec"), checker.__dict__)
 
 Dialect = checker.Dialect
 Kind = checker.Kind
@@ -898,3 +898,71 @@ def test_clean_shell_files_pass_real_tools(tmp_path, options, text):
     path = write_file(tmp_path, "source", text)
     result = invoke_checker(*options, path)
     assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+
+
+def test_chezmoi_path_symlink_targets_the_bundled_checker():
+    source = ROOT / "home/dot_local/bin/symlink_check-shell-style"
+    assert source.read_bytes() == b"../../.agents/skills/shell-script-style/scripts/check-shell-style\n"
+
+
+def test_skill_uses_the_bundled_checker_without_requiring_a_full_reference_read():
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "`scripts/check-shell-style`" in skill
+    assert "relative to the skill directory" in skill
+    assert "Read the bundled reference before writing code" not in skill
+    assert "before drafting or revising the script" not in skill
+
+
+def test_skill_documents_a_file_level_exemption_for_custom_findings_only():
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert "`# check-shell-style: disable=structure/main-entrypoint`" in skill
+    assert "top comment header" in skill
+    assert "affects only custom findings" in skill
+
+
+def test_shared_agent_shell_instructions_require_the_skill_not_the_full_reference():
+    source = ROOT / "home/dot_agents/rules/30-skill-workflows.md.tmpl"
+    policy = source.read_text(encoding="utf-8")
+    assert "MUST apply the `shell-script-style` skill" in policy
+    assert "(including `references/shell-script-style-guide.md`)" not in policy
+    assert "unclear diagnostics" in policy
+
+
+@pytest.mark.skipif(shutil.which("chezmoi") is None, reason="requires chezmoi")
+def test_pi_agents_template_renders_the_shared_shell_skill_instructions():
+    result = subprocess.run(
+        ["chezmoi", "--source", str(ROOT / "home"), "execute-template", "--file",
+         "home/dot_pi/private_agent/AGENTS.md.tmpl"],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    )
+    policy = next(line for line in result.stdout.splitlines() if "Creating/editing user-facing Bash" in line)
+    assert "MUST apply the `shell-script-style` skill" in policy
+    assert "consult its reference" in policy
+    assert "(including `references/shell-script-style-guide.md`)" not in result.stdout
+
+
+def test_guide_distinguishes_bash_locals_from_posix_scoping():
+    guide = (SKILL_DIR / "references/shell-script-style-guide.md").read_text(encoding="utf-8")
+    practices = guide.split("\n### Function Practices\n", 1)[1].split("\n### ", 1)[0]
+    assert "In Bash, use `local`" in practices
+    assert "POSIX `sh` has no standard `local`" in practices
+    assert "subshell function body" in practices
+    assert "function-prefixed names" in practices
+    assert "```sh\n" in practices
+
+
+def test_guide_applies_filename_preferences_only_to_executable_scripts():
+    guide = (SKILL_DIR / "references/shell-script-style-guide.md").read_text(encoding="utf-8")
+    miscellaneous = guide.split("\n### Miscellaneous\n", 1)[1]
+    assert "For executable scripts" in miscellaneous
+    assert "`.sh` suffixes" in miscellaneous
+    assert "dashes instead of underscores" in miscellaneous
+    assert "Sourced libraries may retain names such as `common.sh`" in miscellaneous
+
+
+def test_testing_docs_recommend_checker_and_source_only_fixes_for_shell_scripts():
+    testing = (ROOT / "docs/testing.md").read_text(encoding="utf-8")
+    row = next(line for line in testing.splitlines() if line.startswith("| Shell script |"))
+    assert "`check-shell-style`" in row
+    assert "read-only" in row
+    assert "fixes to source" in row
