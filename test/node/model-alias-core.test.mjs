@@ -15,6 +15,9 @@ import {
   availableTargets,
   providerHardLimited,
   paceWarning,
+  clockTime,
+  forfeitBeforeReset,
+  windowForfeitAfterMs,
   recoveryAction,
   advanceResume,
   filterResolvedTargets,
@@ -39,7 +42,7 @@ test("parseConfig preserves role and target order", () => {
 
 test("parseConfig applies defaults and compatibility warnings", () => {
   const parsed = parseConfig({ ...base, $settings: { statusRefreshMs: 3 }, $defaults: { timeouts: { commitMs: 9 } } });
-  assert.deepEqual(parsed.settings, { confirmSwitchAboveTokens: 131072, confirmTimeoutMs: 60000, unattendedSwitch: "compact", compactionAlias: "light", switchAboveUsedPercent: 95, opencodeUsagePollMs: 300000, claudeUsagePollMs: 900000,
+  assert.deepEqual(parsed.settings, { confirmSwitchAboveTokens: 131072, confirmTimeoutMs: 60000, unattendedSwitch: "compact", compactionAlias: "light", switchAboveUsedPercent: 95, warnAfterForfeitMs: 86400000, opencodeUsagePollMs: 300000, claudeUsagePollMs: 900000,
     usagePacing: { monthlyTimeZones: {}, warningMinPercent: { fiveHour: 30, sevenDay: 20, monthly: 20 }, staleAfterMs: 1800000 },
   });
   assert.deepEqual(parsed.defaults, { timeouts: { firstEventMs: 60000, stallMs: 90000 }, cooldown: { baseMs: 300000, capMs: 3600000, resetSuccesses: 3 } });
@@ -200,19 +203,66 @@ test("direct routes never ask for confirmation", () => {
   assert.equal(selected.needsConfirmation, false);
 });
 
-test("pace warnings need a projection past the threshold above the window floor", () => {
-  const settings = { switchAboveUsedPercent: 95, usagePacing: { monthlyTimeZones: {}, warningMinPercent: { fiveHour: 30, sevenDay: 20, monthly: 20 }, staleAfterMs: 1_800_000 } };
+test("forfeit is the remaining window time after the projected crossing", () => {
+  const pace = { stale: false, expired: false, overPace: true, timeToLimitMs: 50_000, resetsAt: 1_000_000 };
+  assert.equal(forfeitBeforeReset(pace, 100_000), 850_000);
+  assert.equal(forfeitBeforeReset({ ...pace, overPace: false }, 100_000), undefined);
+  assert.equal(forfeitBeforeReset({ ...pace, timeToLimitMs: undefined }, 100_000), undefined);
+  assert.equal(forfeitBeforeReset({ ...pace, resetsAt: undefined }, 100_000), undefined);
+});
+
+test("forfeit threshold resolves provider:window before provider before global", () => {
+  const settings = { warnAfterForfeitMs: 86_400_000, providerForfeitAfterMs: { "claude-bridge:seven_day": 1000, "claude-bridge": 2000 } };
+  assert.equal(windowForfeitAfterMs(settings, "claude-bridge", "seven_day"), 1000);
+  assert.equal(windowForfeitAfterMs(settings, "claude-bridge", "five_hour"), 2000);
+  assert.equal(windowForfeitAfterMs(settings, "opencode-go", "weekly"), 86_400_000);
+});
+
+test("clock time is a local MM-DD HH:MM", () => {
+  const at = 881_200_000;
+  const date = new Date(at);
+  const pad = (value) => String(value).padStart(2, "0");
+  assert.equal(clockTime(at), `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`);
+});
+
+test("pace warnings fire on forfeit for week-long windows only", () => {
+  const settings = parseConfig({ ...base, $settings: { providerSwitchAboveUsedPercent: { "claude-bridge:seven_day": 75 } } }).settings;
   const snapshot = (windows) => ({ provider: "claude-bridge", capturedAt: 1_000_000, windows });
-  // 5-hour window: an hour in, 40% used projects far past 95% before the reset.
-  const hot = snapshot([{ id: "five_hour", usedPercent: 40, capturedAt: 1_000_000, resetsAt: 1_000_000 + 4 * 3_600_000 }]);
-  assert.match(paceWarning({ window: hot.windows[0], snapshot: hot, settings, nowMs: 1_000_000 }).message, /five_hour at 40%/);
-  assert.equal(paceWarning({ window: hot.windows[0], snapshot: hot, settings, nowMs: 1_000_000 + 1_800_001 }), undefined);
-  const cool = snapshot([{ id: "five_hour", usedPercent: 2, capturedAt: 1_000_000, resetsAt: 1_000_000 + 4 * 3_600_000 }]);
-  assert.equal(paceWarning({ window: cool.windows[0], snapshot: cool, settings, nowMs: 1_000_000 }), undefined);
-  const limited = snapshot([{ id: "five_hour", usedPercent: 40, limited: true, capturedAt: 1_000_000, resetsAt: 1_000_000 + 3_600_000 }]);
-  assert.equal(paceWarning({ window: limited.windows[0], snapshot: limited, settings, nowMs: 1_000_000 }), undefined);
-  const unknown = snapshot([{ id: "spend", usedPercent: null, capturedAt: 1_000_000 }]);
-  assert.equal(paceWarning({ window: unknown.windows[0], snapshot: unknown, settings, nowMs: 1_000_000 }), undefined);
+  const sevenDay = (usedPercent, capturedAt) => snapshot([{ id: "seven_day", usedPercent, capturedAt, resetsAt: 1_000_000_000 }]);
+
+  const hot = sevenDay(40, 654_400_000);
+  const warned = paceWarning({ window: hot.windows[0], snapshot: hot, settings, nowMs: 654_400_000 });
+  assert.match(warned.message, /^claude-bridge seven_day passes 75% \d{2}-\d{2} \d{2}:\d{2}, 33h0m before reset \(at 40%\)$/);
+  assert.equal(warned.expiresAt, 997_200_000);
+
+  // 2% two hours into a seven-day window projects a 93h forfeit, so the utilization floor is what stays quiet.
+  const early = sevenDay(2, 402_400_000);
+  assert.equal(paceWarning({ window: early.windows[0], snapshot: early, settings, nowMs: 402_400_000 }), undefined);
+
+  // Short windows cannot outlive a day, so they never warn however low the threshold goes.
+  const fiveHour = snapshot([{ id: "five_hour", usedPercent: 60, capturedAt: 992_800_000, resetsAt: 1_000_000_000 }]);
+  const eager = { ...settings, warnAfterForfeitMs: 60_000 };
+  assert.equal(paceWarning({ window: fiveHour.windows[0], snapshot: fiveHour, settings: eager, nowMs: 992_800_000 }), undefined);
+
+  // A window that already reset cannot project anything.
+  const expired = sevenDay(40, 654_400_000);
+  assert.equal(paceWarning({ window: expired.windows[0], snapshot: expired, settings, nowMs: 1_000_000_001 }), undefined);
+
+  // Zero utilization must not divide by zero.
+  const idle = sevenDay(0, 654_400_000);
+  assert.equal(paceWarning({ window: idle.windows[0], snapshot: idle, settings, nowMs: 654_400_000 }), undefined);
+
+  // A limited window belongs to the failure path, not to pacing.
+  const limited = snapshot([{ id: "seven_day", usedPercent: 40, limited: true, capturedAt: 654_400_000, resetsAt: 1_000_000_000 }]);
+  assert.equal(paceWarning({ window: limited.windows[0], snapshot: limited, settings, nowMs: 654_400_000 }), undefined);
+});
+
+test("forfeit settings reject non-integers and warn on unused providers", () => {
+  const parsed = parseConfig({ ...base, $settings: { warnAfterForfeitMs: 43_200_000, providerForfeitAfterMs: { "claude-bridge": 1000, "nobody/thing": 1000 } } });
+  assert.equal(parsed.settings.warnAfterForfeitMs, 43_200_000);
+  assert.equal(parsed.settings.providerForfeitAfterMs["claude-bridge"], 1000);
+  assert.match(parsed.warnings.join("\n"), /providerForfeitAfterMs\.nobody\/thing names a provider no role uses/);
+  assert.throws(() => parseConfig({ ...base, $settings: { warnAfterForfeitMs: 0 } }), /warnAfterForfeitMs must be a positive integer/);
 });
 
 test("unresolved targets are filtered while preserving order", () => {

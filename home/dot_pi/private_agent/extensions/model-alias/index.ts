@@ -91,7 +91,7 @@ export default function modelAlias(pi: ExtensionAPI): void {
       if (!warning || announced.has(`pace:${warning.key}`)) continue;
       if (announced.size > 200) announced.clear();
       announced.add(`pace:${warning.key}`);
-      ctx.ui.notify(`model-alias: ${warning.message}; switch provider with /model`, "warning");
+      ctx.ui.notify(`model-alias: ${warning.message}; router then leaves it for user turns`, "warning");
     }
   };
 

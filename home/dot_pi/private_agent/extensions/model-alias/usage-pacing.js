@@ -30,6 +30,9 @@ const GAUGES = {
 };
 const DURATIONS = { fiveHour: 5 * 3600_000, sevenDay: 7 * 86400_000 };
 
+// A five-hour window resets inside the day, so a cap there costs hours, not days.
+export const isShortWindow = (windowId) => GAUGES[windowId] === "fiveHour";
+
 function calendarMonth(zone, referenceMs) {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",

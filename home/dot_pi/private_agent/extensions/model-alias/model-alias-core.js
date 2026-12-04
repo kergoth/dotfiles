@@ -1,4 +1,4 @@
-import { DEFAULT_PACING_SETTINGS, parsePacingConfig, usagePace, paceDuration } from "./usage-pacing.js";
+import { DEFAULT_PACING_SETTINGS, isShortWindow, parsePacingConfig, usagePace, paceDuration } from "./usage-pacing.js";
 
 const SETTINGS = Object.freeze({
   confirmSwitchAboveTokens: 131072,
@@ -6,6 +6,7 @@ const SETTINGS = Object.freeze({
   unattendedSwitch: "compact",
   compactionAlias: "light",
   switchAboveUsedPercent: 95,
+  warnAfterForfeitMs: 86_400_000,
   opencodeUsagePollMs: 300000,
   claudeUsagePollMs: 900000,
 });
@@ -43,6 +44,12 @@ export function parseConfig(raw) {
       if (typeof value !== "number" || value < 0 || value > 100) throw new Error(`providerSwitchAboveUsedPercent.${key} must be 0..100`);
     }
   }
+  positive("warnAfterForfeitMs", settings.warnAfterForfeitMs);
+  const forfeitOverrides = settings.providerForfeitAfterMs;
+  if (forfeitOverrides !== undefined) {
+    if (!forfeitOverrides || typeof forfeitOverrides !== "object" || Array.isArray(forfeitOverrides)) throw new Error("providerForfeitAfterMs must be an object");
+    for (const [key, value] of Object.entries(forfeitOverrides)) positive(`providerForfeitAfterMs.${key}`, value);
+  }
   if (typeof settings.compactionAlias !== "string" || !settings.compactionAlias) throw new Error("compactionAlias must name a role");
 
   const time = raw.$defaults?.timeouts ?? {};
@@ -64,6 +71,10 @@ export function parseConfig(raw) {
   for (const key of Object.keys(overrides ?? {})) {
     const provider = key.split(":", 1)[0];
     if (!providers.has(provider)) warnings.push(`$settings.providerSwitchAboveUsedPercent.${key} names a provider no role uses`);
+  }
+  for (const key of Object.keys(forfeitOverrides ?? {})) {
+    const provider = key.split(":", 1)[0];
+    if (!providers.has(provider)) warnings.push(`$settings.providerForfeitAfterMs.${key} names a provider no role uses`);
   }
   return { roles, settings, defaults, warnings };
 }
@@ -241,6 +252,18 @@ export function windowThreshold(settings, provider, windowId) {
   const overrides = settings.providerSwitchAboveUsedPercent ?? {};
   return overrides[`${provider}:${windowId}`] ?? overrides[provider] ?? settings.switchAboveUsedPercent;
 }
+
+// Same precedence as the routing threshold, but in milliseconds of lane access a cap would cost.
+export function windowForfeitAfterMs(settings, provider, windowId) {
+  const overrides = settings.providerForfeitAfterMs ?? {};
+  return overrides[`${provider}:${windowId}`] ?? overrides[provider] ?? settings.warnAfterForfeitMs;
+}
+
+// How much of the window is lost between the projected crossing and the reset.
+export function forfeitBeforeReset(pace, nowMs) {
+  if (pace.stale || pace.expired || !pace.overPace || pace.timeToLimitMs === undefined || !Number.isFinite(pace.resetsAt)) return undefined;
+  return pace.resetsAt - nowMs - pace.timeToLimitMs;
+}
 function providerOverUsage(snapshot, provider, settings, nowMs, thresholdWaived = false) {
   return (snapshot?.windows ?? []).some((window) =>
     (!window.resetsAt || window.resetsAt > nowMs)
@@ -364,19 +387,32 @@ export function branchRoutedTarget(branch) {
   return undefined;
 }
 
-// A reading earns a notice only when the pace already projects past the threshold and the window's floor is met.
-// Limited windows and unknown utilization belong to the failure path, which says more than a projection can.
+// A reading earns a notice only when the cap would cost real time before the reset, weighted by the lane's
+// configured forfeit threshold. Limited windows and unknown utilization belong to the failure path, and a
+// five-hour window cannot forfeit enough to matter because its reset is the same day.
+// The window's utilization floor stays: extrapolation is most extreme in a window's first hours, where a
+// couple of percent projects a multi-day forfeit that says nothing about how the rest of the window will go.
 export function paceWarning({ window, snapshot, settings, nowMs }) {
   const used = window.usedPercent;
-  if (window.limited || typeof used !== "number" || !Number.isFinite(used)) return undefined;
+  if (window.limited || typeof used !== "number" || !Number.isFinite(used) || isShortWindow(window.id)) return undefined;
   const threshold = windowThreshold(settings, snapshot.provider, window.id);
   const pace = usagePace(window, snapshot, nowMs, threshold, settings.usagePacing);
-  if (pace.stale || pace.expired || !pace.overPace || pace.timeToLimitMs === undefined) return undefined;
+  const forfeit = forfeitBeforeReset(pace, nowMs);
+  if (forfeit === undefined || forfeit < windowForfeitAfterMs(settings, snapshot.provider, window.id)) return undefined;
   if (used < (pace.warningMinPercent ?? 0)) return undefined;
+  const expiresAt = Math.floor(pace.resetsAt / 3_600_000) * 3_600_000;
   return {
-    key: `${snapshot.provider}:${window.id}:${pace.resetsAt ?? 0}`,
-    message: `${snapshot.provider} ${window.id} at ${Math.round(used)}% is on pace to reach ${threshold}% in ~${paceDuration(pace.timeToLimitMs)}`,
+    key: `${snapshot.provider}:${window.id}:${expiresAt}`,
+    expiresAt,
+    message: `${snapshot.provider} ${window.id} passes ${threshold}% ${clockTime(nowMs + pace.timeToLimitMs)}, ${paceDuration(forfeit)} before reset (at ${Math.round(used)}%)`,
   };
+}
+
+// Local wall clock, so the crossing time needs no arithmetic from the reader.
+export function clockTime(ms) {
+  const at = new Date(ms);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
 export function formatStatus({ roles, state, activeTarget, settings, nowMs }) {
