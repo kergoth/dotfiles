@@ -10,6 +10,7 @@ import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -30,8 +31,197 @@ Dialect = checker.Dialect
 Kind = checker.Kind
 Options = checker.Options
 PreflightError = checker.PreflightError
+Severity = checker.Severity
 load_sources = checker.load_sources
 main = checker.main
+
+
+def source_context(
+    text: str, *, kind: Kind = Kind.SCRIPT, dialect: Dialect = Dialect.BASH,
+) -> "checker.SourceContext":
+    path = Path("source")
+    source = checker.SourceFile(path, text, dialect, kind, path.name, frozenset())
+    return checker.build_source_context(source)
+
+
+def check_one(
+    text: str, *, kind: Kind = Kind.SCRIPT, dialect: Optional[Dialect] = None,
+) -> list["checker.Finding"]:
+    shebang = text.partition("\n")[0]
+    dialect = dialect or checker._SHEBANGS.get(shebang, Dialect.BASH)
+    # Give bare rule snippets a valid script header, without altering full scripts or libraries.
+    if kind is Kind.SCRIPT and not shebang.startswith("#!"):
+        header = (
+            "#!/usr/bin/env bash\nset -euo pipefail\n" if dialect is Dialect.BASH else "#!/bin/sh\nset -eu\n"
+        )
+        text = header + text
+    return list(checker.iter_findings(source_context(text, kind=kind, dialect=dialect), checker.RULES))
+
+
+def has_error(text: str, rule_id: str) -> bool:
+    return any(
+        finding.rule_id == rule_id and finding.severity is Severity.ERROR for finding in check_one(text)
+    )
+
+
+def no_findings(text: str, **kwargs) -> bool:
+    return not check_one(text, **kwargs)
+
+
+def test_source_context_masks_heredoc_examples_but_keeps_commands():
+    path = Path(__file__).parent / "fixtures/check-shell-style/heredoc-examples"
+    text = path.read_text(encoding="utf-8")
+    context = source_context(text)
+    assert context.file.text == text
+    assert context.raw_lines == tuple(text.splitlines())
+    assert context.active_lines == {4: "cat <<'EXAMPLES'", 9: "printf '%s\\n' done"}
+
+
+@pytest.mark.parametrize(
+    ("redirect", "ending"),
+    [
+        ("<<END", "END"),
+        ("<< 'END'", "END"),
+        ('<<"END"', "END"),
+        ("<<-END", "\t\tEND"),
+        ("<<-'END'", "\tEND"),
+        ('<<- "END"', "\tEND"),
+    ],
+)
+def test_source_context_masks_simple_heredoc_delimiters(redirect, ending):
+    start = f"cat {redirect}"
+    text = f"{start}\nexample\n{ending}\n  # comment\n\t\necho done\n"
+    assert source_context(text).active_lines == {1: start, 6: "echo done"}
+
+
+def test_source_context_does_not_end_heredoc_at_space_indented_delimiter():
+    text = "cat <<-END\n END\nexample\n\tEND\necho done\n"
+    assert source_context(text).active_lines == {1: "cat <<-END", 5: "echo done"}
+
+
+def test_source_context_does_not_end_plain_heredoc_at_tab_indented_delimiter():
+    text = "cat <<EOF\n\tEOF\nexample\nEOF\necho done\n"
+    assert source_context(text).active_lines == {1: "cat <<EOF", 5: "echo done"}
+
+
+def test_unterminated_heredoc_masks_through_end_of_file_without_a_finding():
+    text = "#!/usr/bin/env bash\nset -euo pipefail\ncat <<EOF\nscriptname=$0\necho example"
+    assert source_context(text).active_lines == {2: "set -euo pipefail", 3: "cat <<EOF"}
+    assert no_findings(text)
+
+
+def test_here_string_does_not_mask_following_lines():
+    assert source_context("cat <<<word\necho done\n").active_lines == {1: "cat <<<word", 2: "echo done"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "printf '%s\\n' 'use <<EOF to start'",
+        'printf "%s\\n" "use <<EOF to start"',
+        r"echo \<<EOF",
+        "echo start # use <<EOF to start",
+    ],
+)
+def test_non_heredoc_text_does_not_mask_following_identity_assignment(command):
+    text = f"#!/usr/bin/env bash\nset -euo pipefail\n{command}\nscriptname=$0\n"
+    assert source_context(text).active_lines[4] == "scriptname=$0"
+    assert [(f.rule_id, f.line) for f in check_one(text)] == [("identity/bash-source-assignment", 4)]
+
+
+def test_unquoted_heredoc_redirect_is_detected_after_quoted_text():
+    start = 'cat "example <<FALSE to skip" <<\'EOF\''
+    text = f"{start}\nscriptname=$0\nEOF\necho done\n"
+    assert source_context(text).active_lines == {1: start, 4: "echo done"}
+
+
+@pytest.mark.parametrize("shebang", ["#!/bin/bash", "#!/usr/bin/bash"])
+def test_bash_shebang_variant_detects_dialect_but_fails_exact_style(shebang):
+    findings = check_one(shebang + "\nset -euo pipefail\n")
+    finding = findings[0]
+    assert finding.rule_id == "interpreter/safety-flags"
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 1
+    assert findings == [finding]
+
+
+def test_posix_script_requires_exact_shebang_and_set_eu():
+    assert no_findings("#!/bin/sh\nset -eu\n")
+    assert has_error("#!/usr/bin/env sh\nset -eu\n", "interpreter/safety-flags")
+    assert has_error("#!/bin/sh\nset -e\n", "interpreter/safety-flags")
+
+
+def test_library_does_not_require_script_shebang_or_safety_flags():
+    assert no_findings("answer=42\n", kind=Kind.LIBRARY, dialect=Dialect.BASH)
+
+
+def test_safety_flags_allow_a_comment_header():
+    assert no_findings("#!/usr/bin/env bash\n# header\n\n    # header continued\nset -euo pipefail\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "set -eu\nset -euo pipefail\n",
+        "cat <<EOF\nset -euo pipefail\nEOF\n",
+        "main() {\n    set -euo pipefail\n}\n",
+    ],
+)
+def test_safety_flags_must_be_the_first_active_command(body):
+    findings = check_one("#!/usr/bin/env bash\n# header\n\n" + body)
+    assert [(f.rule_id, f.line) for f in findings] == [("interpreter/safety-flags", 4)]
+
+
+def test_bash_source_rule_checks_only_identity_assignments():
+    assert has_error("scriptdir=$(cd \"$(dirname \"$0\")\" && pwd -P)\n", "identity/bash-source-assignment")
+    assert no_findings('show_help() {\n    sed -n \'/^# Usage:/,/^# *-h /p\' "$0"\n}\n')
+
+
+def test_bash_source_rule_flags_braced_zero_in_indented_scriptname_assignment():
+    text = "#!/usr/bin/env bash\nset -euo pipefail\nmain() {\n    scriptname=${0##*/}\n}\n"
+    findings = check_one(text)
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("identity/bash-source-assignment", Severity.ERROR, 4),
+    ]
+
+
+def test_bash_source_rule_allows_bash_source_and_ignores_other_variables():
+    assert no_findings('scriptname=${BASH_SOURCE[0]##*/}\nother_scriptname="$0"\n')
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        'scriptname=${BASH_SOURCE[0]##*/} # Do not use $0 here',
+        'scriptname=${BASH_SOURCE[0]##*/}; printf "%s\\n" "$0"',
+        "scriptname='$0'",
+        r'scriptname="\$0"',
+    ],
+)
+def test_bash_source_rule_ignores_zero_outside_identity_expansions(assignment):
+    assert no_findings(assignment + "\n")
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ['scriptname="${0##*/}" # comment', 'scriptname=$(basename -- "$0")',
+     'scriptdir="$(cd "$(dirname "$0")" && pwd -P)"'],
+)
+def test_bash_source_rule_flags_supported_quoted_values_and_path_commands(assignment):
+    assert has_error(assignment + "\n", "identity/bash-source-assignment")
+
+
+def test_bash_source_rule_does_not_apply_to_posix_scripts_or_bash_libraries():
+    assert no_findings('scriptname="$0"\n', dialect=Dialect.SH)
+    assert no_findings('scriptname="$0"\n', kind=Kind.LIBRARY)
+
+
+def test_explicit_dialect_overrides_detected_dialect_for_rules():
+    findings = check_one('#!/bin/sh\nset -euo pipefail\nscriptname="$0"\n', dialect=Dialect.BASH)
+    assert [(f.rule_id, f.line) for f in findings] == [
+        ("interpreter/safety-flags", 1),
+        ("identity/bash-source-assignment", 3),
+    ]
 
 
 def write_file(tmp_path: Path, name: str, text: str) -> Path:
@@ -275,6 +465,49 @@ def stub_tools(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("rule_id", "body", "line", "guide"),
+    [
+        ("interpreter/safety-flags", "echo hi\n", 2, "Interpreter and Safety"),
+        ("identity/bash-source-assignment", 'set -euo pipefail\nscriptname="$0"\n', 3, "File Structure"),
+    ],
+)
+def test_file_level_exemption_suppresses_only_custom_rule(
+    tmp_path, stub_tools, rule_id, body, line, guide,
+):
+    shebang = "#!/usr/bin/env bash\n"
+    path = write_file(tmp_path, "source", shebang + body)
+    result = stub_tools.run(path, emit_native=True)
+    assert result.returncode == 1
+    custom, native_stderr = result.stderr.split(b"\n", maxsplit=1)
+    assert custom.startswith(f"{path}:{line}: error {rule_id}: ".encode())
+    assert custom.endswith(f" (Guide: {guide})".encode())
+    calls = stub_tools.calls()
+    assert [call[0] for call in calls] == ["shellcheck", "shfmt"]
+
+    path.write_text(f"{shebang}# check-shell-style: disable={rule_id}\n{body}", encoding="utf-8")
+    exempt = stub_tools.run(path, emit_native=True)
+    assert exempt.returncode == 0
+    assert exempt.stdout == result.stdout
+    assert exempt.stderr == native_stderr
+    assert stub_tools.calls() == calls * 2
+
+
+def test_missing_safety_flags_report_a_file_level_finding(tmp_path, stub_tools):
+    path = write_file(tmp_path, "source", "#!/bin/sh\n# Header only.\n")
+    result = stub_tools.run(path)
+    assert result.returncode == 1
+    assert result.stderr.startswith(f"{path}:0: error interpreter/safety-flags: ".encode())
+    assert result.stderr.endswith(b" (Guide: Interpreter and Safety)\n")
+
+
+def test_script_without_shebang_fails_style_when_dialect_is_explicit(tmp_path, stub_tools):
+    path = write_file(tmp_path, "source", "set -eu\n")
+    result = stub_tools.run("--dialect=sh", path)
+    assert result.returncode == 1
+    assert b": error interpreter/safety-flags:" in result.stderr
+
+
+@pytest.mark.parametrize(
     ("shebang", "options", "dialect", "fmt_dialect", "shellcheck_exclusions"),
     [
         ("#!/usr/bin/env bash", [], "bash", "bash", ["-e", "SC2143"]),
@@ -287,9 +520,10 @@ def stub_tools(tmp_path):
 def test_external_tools_use_pinned_flags_for_the_resolved_dialect(
     tmp_path, stub_tools, shebang, options, dialect, fmt_dialect, shellcheck_exclusions,
 ):
-    path = write_file(tmp_path, "source", (shebang + "\n" if shebang else "") + "echo hi\n")
+    safety = "set -euo pipefail\n" if dialect == "bash" else "set -eu\n"
+    path = write_file(tmp_path, "source", (shebang + "\n" + safety if shebang else "") + "echo hi\n")
     result = stub_tools.run(*options, path)
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == (1 if options and shebang else 0), result.stderr
     assert stub_tools.calls() == [
         ["shellcheck", "--norc", "-x", "-P", "SCRIPTDIR", "-f", "gcc", "-s", dialect,
          *shellcheck_exclusions, str(path)],
@@ -298,7 +532,7 @@ def test_external_tools_use_pinned_flags_for_the_resolved_dialect(
 
 
 def test_relative_path_starting_with_dash_is_not_a_tool_option(tmp_path, stub_tools, monkeypatch):
-    path = write_file(tmp_path, "-n", "#!/bin/sh\n")
+    path = write_file(tmp_path, "-n", "#!/bin/sh\nset -eu\n")
     monkeypatch.chdir(tmp_path)
     result = stub_tools.run("--", path.name)
     assert result.returncode == 0, result.stderr
@@ -308,7 +542,7 @@ def test_relative_path_starting_with_dash_is_not_a_tool_option(tmp_path, stub_to
 def test_shellcheck_ignores_inherited_options_without_changing_other_environment(
     tmp_path, stub_tools, monkeypatch,
 ):
-    path = write_file(tmp_path, "source", "#!/bin/sh\n")
+    path = write_file(tmp_path, "source", "#!/bin/sh\nset -eu\n")
     opts = "--enable=all --exclude=SC3043"
     monkeypatch.setenv("SHELLCHECK_OPTS", opts)
     monkeypatch.setenv("TEST_KEEP_ME", "inherited")
@@ -321,7 +555,7 @@ def test_shellcheck_ignores_inherited_options_without_changing_other_environment
 
 
 def test_native_diagnostics_are_forwarded_byte_for_byte(tmp_path, stub_tools):
-    path = write_file(tmp_path, "source", "#!/bin/sh\n")
+    path = write_file(tmp_path, "source", "#!/bin/sh\nset -eu\n")
     result = stub_tools.run(path, emit_native=True, statuses={"shellcheck": {path.name: 1}})
     assert result.returncode == 1
     assert result.stdout == (
@@ -344,7 +578,7 @@ def test_native_diagnostics_are_forwarded_byte_for_byte(tmp_path, stub_tools):
     ],
 )
 def test_external_exit_statuses(tmp_path, stub_tools, tool, tool_status, checker_status):
-    path = write_file(tmp_path, "source", "#!/bin/sh\n")
+    path = write_file(tmp_path, "source", "#!/bin/sh\nset -eu\n")
     result = stub_tools.run(path, statuses={tool: {path.name: tool_status}})
     assert result.returncode == checker_status
 
@@ -371,7 +605,7 @@ def test_global_source_preflight_runs_before_either_tool(tmp_path, stub_tools, f
 
 
 def test_tool_failure_outranks_findings_and_checks_continue(tmp_path, stub_tools):
-    paths = [write_file(tmp_path, name, "#!/bin/sh\n") for name in ("finding", "failed", "last")]
+    paths = [write_file(tmp_path, name, "#!/bin/sh\nset -eu\n") for name in ("finding", "failed", "last")]
     result = stub_tools.run(*paths, statuses={"shellcheck": {"finding": 1, "failed": 3}})
     assert result.returncode == 2
     assert [(call[0], call[-1]) for call in stub_tools.calls()] == [
@@ -381,17 +615,18 @@ def test_tool_failure_outranks_findings_and_checks_continue(tmp_path, stub_tools
 
 def test_fix_reports_only_changed_bytes_and_rechecks_reloaded_sources(tmp_path, stub_tools):
     changed = write_file(tmp_path, "changed", "#!/bin/sh\necho   hi\n")
-    unchanged = write_file(tmp_path, "unchanged", "#!/bin/sh\necho hi\n")
+    unchanged_text = "#!/bin/sh\nset -eu\necho hi\n"
+    unchanged = write_file(tmp_path, "unchanged", unchanged_text)
     line_endings = tmp_path / "line-endings"
-    line_endings.write_bytes(b"#!/bin/sh\r\necho hi\r\n")
-    rewritten = "#!/usr/bin/env bash\necho hi\n"
+    line_endings.write_bytes(unchanged_text.replace("\n", "\r\n").encode())
+    rewritten = "#!/usr/bin/env bash\nset -euo pipefail\necho hi\n"
     result = stub_tools.run(
         "--fix", changed, unchanged, line_endings,
-        rewrites={changed.name: rewritten, line_endings.name: "#!/bin/sh\necho hi\n"},
+        rewrites={changed.name: rewritten, line_endings.name: unchanged_text},
     )
     assert result.returncode == 0, result.stderr
     assert changed.read_bytes() == rewritten.encode("utf-8")
-    assert unchanged.read_bytes() == line_endings.read_bytes() == b"#!/bin/sh\necho hi\n"
+    assert unchanged.read_bytes() == line_endings.read_bytes() == unchanged_text.encode()
     rewritten_lines = result.stderr.splitlines()
     assert len(rewritten_lines) == 2
     assert os.fsencode(changed) in rewritten_lines[0]
@@ -412,8 +647,8 @@ def test_fix_reports_only_changed_bytes_and_rechecks_reloaded_sources(tmp_path, 
 
 
 def test_fix_groups_native_write_and_read_only_diagnostics_by_file(tmp_path, stub_tools):
-    first = write_file(tmp_path, "first", "#!/bin/sh\n")
-    second = write_file(tmp_path, "second", "#!/bin/sh\n")
+    first = write_file(tmp_path, "first", "#!/bin/sh\nset -eu\n")
+    second = write_file(tmp_path, "second", "#!/bin/sh\nset -eu\n")
     result = stub_tools.run("--fix", first, second, emit_file_diagnostics=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == (
@@ -448,7 +683,7 @@ def test_fix_groups_shfmt_launch_errors_with_each_files_native_diagnostics(tmp_p
 
 
 def test_fix_preserves_write_tool_failure_and_still_rechecks(tmp_path, stub_tools):
-    path = write_file(tmp_path, "source", "#!/bin/sh\n")
+    path = write_file(tmp_path, "source", "#!/bin/sh\nset -eu\n")
     result = stub_tools.run(
         "--fix", path, statuses={"shfmt -w": {path.name: 3}, "shellcheck": {path.name: 1}},
     )

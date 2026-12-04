@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+"""Check shell style using external tools and line-oriented custom rules.
+
+The source view masks full-line comments and simple heredocs. It skips simple
+quoted text, escapes, and comments when looking for heredoc operators. It does
+not track multiple heredocs on one line or parse nested shell syntax.
+ShellCheck and shfmt own syntax diagnostics.
+"""
+
 import sys
 
 # Keep Python 3.6 able to reach this guard before importing dataclasses.
@@ -8,12 +16,13 @@ if sys.version_info < (3, 9):
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Collection, Optional, Sequence, Union
+from typing import Callable, Collection, Iterable, Optional, Sequence, Union
 
 
 class Dialect(str, Enum):
@@ -48,6 +57,39 @@ class SourceFile:
     kind: Kind
     logical_name: str
     exemptions: frozenset[str]
+
+
+class Severity(str, Enum):
+    ERROR = "error"
+    WARNING = "warning"
+
+
+@dataclass(frozen=True)
+class SourceContext:
+    file: SourceFile
+    raw_lines: tuple[str, ...]
+    active_lines: dict[int, str]
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule_id: str
+    severity: Severity
+    path: Path
+    line: Optional[int]
+    message: str
+    guide_section: str
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    severity: Severity
+    guide_section: str
+    check: Callable[[SourceContext], Iterable[Finding]]
+
+    def finding(self, path: Path, line: Optional[int], message: str) -> Finding:
+        return Finding(self.id, self.severity, path, line, message, self.guide_section)
 
 
 _SHEBANGS = {
@@ -136,6 +178,106 @@ def _load_source(path: Path, options: Options, known_rule_ids: Collection[str]) 
 
 def load_sources(options: Options, known_rule_ids: Collection[str]) -> list[SourceFile]:
     return [_load_source(path, options, known_rule_ids) for path in options.files]
+
+
+_SIMPLE_QUOTED_TEXT = r"""(?:'[^']*'|"(?:[^"\\]|\\.)*")"""
+_HEREDOC_TOKEN = re.compile(
+    rf"{_SIMPLE_QUOTED_TEXT}|\\.|(?<![^ \t;&|()<>])#.*|"
+    r"""(?<!<)<<(?P<strip_tabs>-?)[ \t]*(?P<quote>['"]?)"""
+    r"(?P<delimiter>[A-Za-z0-9_][A-Za-z0-9_.-]*)(?P=quote)(?=[ \t;&|<>]|$)"
+)
+_ZERO_PARAMETER = r"\$(?:0|\{0(?:[#%:/][^} \t]*)?\})"
+_ZERO_PATH_COMMAND = (
+    rf'\$\([ \t]*(?:dirname|basename)[ \t]+(?:--[ \t]+)?(?:"{_ZERO_PARAMETER}"|{_ZERO_PARAMETER})[ \t]*\)'
+)
+_ZERO_DIRECTORY_COMMAND = (
+    rf'\$\([ \t]*cd[ \t]+(?:--[ \t]+)?(?:"{_ZERO_PATH_COMMAND}"|{_ZERO_PATH_COMMAND})'
+    r"[ \t]*&&[ \t]*pwd(?:[ \t]+-[LP])?[ \t]*\)"
+)
+_BASH_ZERO_IDENTITY_ASSIGNMENT = re.compile(
+    rf'^[ \t]*(scriptdir|scriptname)=(?P<quote>"?)(?:{_ZERO_PARAMETER}|{_ZERO_PATH_COMMAND}|'
+    rf'{_ZERO_DIRECTORY_COMMAND})(?P=quote)(?=[ \t;&|<>]|$)'
+)
+_SCRIPT_HEADERS = {
+    Dialect.BASH: ("#!/usr/bin/env bash", "set -euo pipefail"),
+    Dialect.SH: ("#!/bin/sh", "set -eu"),
+}
+
+
+def build_source_context(source: SourceFile) -> SourceContext:
+    raw_lines = tuple(source.text.removesuffix("\n").split("\n")) if source.text else ()
+    active_lines = {}
+    delimiter = None
+    strip_tabs = False
+    for number, line in enumerate(raw_lines, start=1):
+        if delimiter is not None:
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                delimiter = None
+            continue
+        content = line.lstrip(" \t")
+        if not content or content.startswith("#"):
+            continue
+        active_lines[number] = line
+        for token in _HEREDOC_TOKEN.finditer(line):
+            if token["delimiter"] is not None:
+                delimiter = token["delimiter"]
+                strip_tabs = bool(token["strip_tabs"])
+                break
+    return SourceContext(source, raw_lines, active_lines)
+
+
+def _check_safety_flags(context: SourceContext) -> Iterable[Finding]:
+    if context.file.kind is not Kind.SCRIPT:
+        return
+    path = context.file.path
+    shebang, safety = _SCRIPT_HEADERS[context.file.dialect]
+    first_line = context.raw_lines[0] if context.raw_lines else ""
+    if first_line != shebang:
+        yield _SAFETY_FLAGS.finding(
+            path, 1 if first_line.startswith("#!") else None, f"Use {shebang} as the shebang."
+        )
+    number, command = next(iter(context.active_lines.items()), (None, ""))
+    if command.strip(" \t") != safety:
+        yield _SAFETY_FLAGS.finding(path, number, f"Use {safety} as the first command.")
+
+
+def _check_bash_source_assignment(context: SourceContext) -> Iterable[Finding]:
+    if context.file.kind is not Kind.SCRIPT or context.file.dialect is not Dialect.BASH:
+        return
+    for number, line in context.active_lines.items():
+        assignment = _BASH_ZERO_IDENTITY_ASSIGNMENT.match(line)
+        if assignment is not None:
+            yield _BASH_SOURCE_ASSIGNMENT.finding(
+                context.file.path, number, f"Use BASH_SOURCE[0] instead of $0 for {assignment[1]}."
+            )
+
+
+_SAFETY_FLAGS = Rule(
+    "interpreter/safety-flags", Severity.ERROR, "Interpreter and Safety", _check_safety_flags
+)
+_BASH_SOURCE_ASSIGNMENT = Rule(
+    "identity/bash-source-assignment", Severity.ERROR, "File Structure", _check_bash_source_assignment
+)
+RULES: tuple[Rule, ...] = (_SAFETY_FLAGS, _BASH_SOURCE_ASSIGNMENT)
+
+
+def iter_findings(context: SourceContext, rules: Iterable[Rule]) -> Iterable[Finding]:
+    for rule in rules:
+        if rule.id not in context.file.exemptions:
+            yield from rule.check(context)
+
+
+def _run_custom_checks(source: SourceFile, options: Options, rules: Sequence[Rule]) -> int:
+    status = 0
+    for finding in iter_findings(build_source_context(source), rules):
+        print(
+            f"{finding.path}:{finding.line or 0}: {finding.severity.value} {finding.rule_id}: "
+            f"{finding.message} (Guide: {finding.guide_section})",
+            file=sys.stderr,
+        )
+        if finding.severity is Severity.ERROR or options.strict:
+            status = 1
+    return status
 
 
 WriteDiagnostic = Union[subprocess.CompletedProcess, str]
@@ -244,7 +386,9 @@ def run_checks(sources: Sequence[SourceFile], options: Options, rules: Sequence[
             except PreflightError as error:
                 status = _report_error(error)
                 continue
-        status = max(status, _run_shellcheck(source), _run_shfmt(source))
+        status = max(
+            status, _run_custom_checks(source, options, rules), _run_shellcheck(source), _run_shfmt(source)
+        )
     return status
 
 
@@ -254,7 +398,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except SystemExit as error:
         return error.code
     try:
-        return run_checks(load_sources(options, known_rule_ids=()), options)
+        sources = load_sources(options, known_rule_ids={rule.id for rule in RULES})
+        return run_checks(sources, options, RULES)
     except PreflightError as error:
         return _report_error(error)
 

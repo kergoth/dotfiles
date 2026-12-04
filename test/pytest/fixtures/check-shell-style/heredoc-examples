@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Sample commands shown to the user, not run by the script.
+
+cat <<'EXAMPLES'
+set -euo pipefail
+mktemp -t example
+some_command | grep -q pattern
+EXAMPLES
+printf '%s\n' done
