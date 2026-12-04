@@ -20,7 +20,7 @@ let
 {{- end }}
 
   isWSL =
-    pkgs.stdenv.isLinux
+    pkgs.stdenv.hostPlatform.isLinux
     && builtins.pathExists /proc/sys/fs/binfmt_misc/WSLInterop;
 
   # Choose the right pinentry program depending on platform.
@@ -141,7 +141,7 @@ in {
     # Nix tools
     nvd
 
-  ] ++ lib.optionals stdenv.isDarwin [
+  ] ++ lib.optionals stdenv.hostPlatform.isDarwin [
     darwin.trash
     duti
 {{- if and .container_runtime (not .ephemeral) (eq .chezmoi.os "darwin") }}
@@ -150,7 +150,7 @@ in {
     pkgs-unstable.lima
     mas
     reattach-to-user-namespace
-  ] ++ lib.optionals (stdenv.isLinux || stdenv.isFreeBSD) [
+  ] ++ lib.optionals (stdenv.hostPlatform.isLinux || stdenv.hostPlatform.isFreeBSD) [
     glibcLocales
     libsecret
   {{- if .wsl2 }}

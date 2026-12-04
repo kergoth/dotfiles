@@ -257,7 +257,7 @@ This script self-elevates to administrator. Use for:
 {{- end }}
 
   # Platform-specific (Linux only for GUI, macOS uses Homebrew)
-  ] ++ lib.optionals stdenv.isLinux [
+  ] ++ lib.optionals stdenv.hostPlatform.isLinux [
     glibcLocales
   {{- if and .coding .container_runtime (not .ephemeral) (not .headless) }}
     devpod
@@ -465,8 +465,8 @@ set or needs a complete install specification such as Cargo `--git` arguments.
 {{ if not .use_nix -}}
 
 # Platform-specific in Nix
-] ++ lib.optionals stdenv.isLinux [
-] ++ lib.optionals stdenv.isDarwin [
+] ++ lib.optionals stdenv.hostPlatform.isLinux [
+] ++ lib.optionals stdenv.hostPlatform.isDarwin [
 ```
 
 ## Script Naming Conventions
