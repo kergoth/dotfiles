@@ -415,6 +415,32 @@ export function clockTime(ms) {
   return `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
+// Local day, used to bucket the burn without depending on locale formatting.
+export function localDate(ms) {
+  const at = new Date(ms);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+// One reading per day per window: the first one seen that day, so the day's burn is a subtraction, not a fit.
+export function recordDayStart(previous, window, today) {
+  if (previous && previous.date === today && previous.resetsAt === window.resetsAt) return previous;
+  return { date: today, usedPercent: window.usedPercent, resetsAt: window.resetsAt };
+}
+
+export function dayBurn(record, today, usedPercent) {
+  if (!record || record.date !== today || !Number.isFinite(record.usedPercent) || !Number.isFinite(usedPercent)) return undefined;
+  return usedPercent - record.usedPercent;
+}
+
+// What the rest of the window can afford per day and still stop short of the routing line.
+export function dailyAllowance(threshold, usedPercent, resetsAt, nowMs) {
+  if (!Number.isFinite(resetsAt) || !Number.isFinite(usedPercent) || !Number.isFinite(threshold)) return undefined;
+  const days = (resetsAt - nowMs) / 86_400_000;
+  if (!(days > 0)) return undefined;
+  return (threshold - usedPercent) / days;
+}
+
 export function formatStatus({ roles, state, activeTarget, settings, nowMs }) {
   const lines = [`model-alias: this session is on ${activeTarget ?? "no routed target yet"}`, ""];
   for (const [role, chain] of roles) {
@@ -463,7 +489,15 @@ export function formatUsage({ providers, state, settings, refresh = {}, nowMs })
         if (window.limited || (used !== undefined && Math.round(used) >= threshold)) parts.push("OVER");
         if (!window.limited && pace.projectedPercent !== undefined) {
           parts.push(`projected ~${Math.round(pace.projectedPercent)}% at period-average pace`);
-          if (pace.overPace && used < threshold) parts.push(`limit in ~${paceDuration(pace.timeToLimitMs)}`);
+          const forfeit = forfeitBeforeReset(pace, nowMs);
+          if (forfeit !== undefined && used < threshold) parts.push(`passes ${threshold}% in ${paceDuration(pace.timeToLimitMs)}, ${paceDuration(forfeit)} before reset`);
+        }
+        // A daily allowance only means something across days, and showing a negative one when the line is already
+        // crossed adds nothing the OVER marker does not already say.
+        const allowance = isShortWindow(window.id) ? undefined : dailyAllowance(threshold, used, pace.resetsAt, nowMs);
+        if (allowance !== undefined && allowance > 0) {
+          const burned = dayBurn(state.dayStart?.[provider]?.[window.id], localDate(nowMs), used);
+          parts.push(burned === undefined ? `${Math.round(allowance)}/day allowance` : `today +${Math.round(burned)} pts vs ${Math.round(allowance)}/day`);
         }
       }
       const age = nowMs - (window.capturedAt ?? snapshot.capturedAt ?? nowMs);

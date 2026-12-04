@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { clampThinkingLevel, getSupportedThinkingLevels, isRetryableAssistantError, type AssistantMessage, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { advanceResume, availableTargets, branchRoutedTarget, classifyFailure, clearCooldowns, configuredTargets, formatStatus, formatUsage, filterResolvedTargets, mergeUsage, paceWarning, parseClaudeRateLimit, parseCodexRateLimits, parseConfig, parseModelRef, ownsSessionState, pendingRecoveryTarget, providerHardLimited, recordFailure, recordSuccess, recoveryAction, selectTarget, watchdogStillCurrent } from "./model-alias-core.js";
+import { advanceResume, availableTargets, branchRoutedTarget, classifyFailure, clearCooldowns, configuredTargets, formatStatus, formatUsage, filterResolvedTargets, localDate, mergeUsage, paceWarning, parseClaudeRateLimit, parseCodexRateLimits, parseConfig, parseModelRef, ownsSessionState, pendingRecoveryTarget, providerHardLimited, recordDayStart, recordFailure, recordSuccess, recoveryAction, selectTarget, watchdogStillCurrent } from "./model-alias-core.js";
 import { appendEvent, pruneAnnounced, readState, resolveStatePaths, updateState } from "./model-alias-store.js";
 import { fetchClaudeUsage, fetchCodexUsage, fetchOpenCodeUsage } from "./model-alias-usage.js";
 
@@ -95,11 +95,14 @@ export default function modelAlias(pi: ExtensionAPI): void {
       }
       const nowMs = Date.now();
       state.announced = pruneAnnounced(state.announced, nowMs);
+      state.dayStart[snapshot.provider] ??= {};
       for (const window of snapshot.windows) {
         const warning = paceWarning({ window, snapshot, settings: config.settings, nowMs });
-        if (!warning || state.announced[warning.key]) continue;
-        state.announced[warning.key] = warning.expiresAt;
-        pending.push(warning.message);
+        if (warning && !state.announced[warning.key]) {
+          state.announced[warning.key] = warning.expiresAt;
+          pending.push(warning.message);
+        }
+        state.dayStart[snapshot.provider][window.id] = recordDayStart(state.dayStart[snapshot.provider][window.id], window, localDate(nowMs));
       }
     });
     for (const message of pending) ctx?.ui.notify(`model-alias: ${message}; router then leaves it for user turns`, "warning");

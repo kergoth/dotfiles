@@ -18,6 +18,10 @@ import {
   clockTime,
   forfeitBeforeReset,
   windowForfeitAfterMs,
+  localDate,
+  recordDayStart,
+  dayBurn,
+  dailyAllowance,
   recoveryAction,
   advanceResume,
   filterResolvedTargets,
@@ -265,6 +269,42 @@ test("forfeit settings reject non-integers and warn on unused providers", () => 
   assert.throws(() => parseConfig({ ...base, $settings: { warnAfterForfeitMs: 0 } }), /warnAfterForfeitMs must be a positive integer/);
 });
 
+test("the day record rolls over on a new day or a new window", () => {
+  const window = { id: "seven_day", usedPercent: 44, resetsAt: 1_000_000_000 };
+  assert.deepEqual(recordDayStart(undefined, window, "2026-12-03"), { date: "2026-12-03", usedPercent: 44, resetsAt: 1_000_000_000 });
+  assert.deepEqual(recordDayStart({ date: "2026-12-02", usedPercent: 31, resetsAt: 1_000_000_000 }, window, "2026-12-03"), { date: "2026-12-03", usedPercent: 44, resetsAt: 1_000_000_000 });
+  assert.deepEqual(recordDayStart({ date: "2026-12-03", usedPercent: 31, resetsAt: 999 }, window, "2026-12-03"), { date: "2026-12-03", usedPercent: 44, resetsAt: 1_000_000_000 });
+  const kept = { date: "2026-12-03", usedPercent: 31, resetsAt: 1_000_000_000 };
+  assert.equal(recordDayStart(kept, window, "2026-12-03"), kept);
+});
+
+test("today's burn and the daily allowance are plain subtractions", () => {
+  assert.equal(dayBurn({ date: "2026-12-03", usedPercent: 31 }, "2026-12-03", 52), 21);
+  assert.equal(dayBurn({ date: "2026-12-02", usedPercent: 31 }, "2026-12-03", 52), undefined);
+  assert.equal(dayBurn(undefined, "2026-12-03", 52), undefined);
+  assert.equal(dailyAllowance(75, 52, 1_000_000_000, 1_000_000_000 - 2 * 86_400_000), 11.5);
+  assert.equal(dailyAllowance(75, 52, 1_000_000_000, 1_000_000_000), undefined);
+});
+
+test("local dates are YYYY-MM-DD without locale dependence", () => {
+  const at = 1_000_000_000;
+  const date = new Date(at);
+  const pad = (value) => String(value).padStart(2, "0");
+  assert.equal(localDate(at), `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`);
+});
+
+test("the usage view prints the same forfeit wording and today's burn", () => {
+  const nowMs = 700_000_000;
+  const capturedAt = nowMs - 600_000;
+  const resetsAt = 916_000_000;
+  const state = { usage: { "claude-bridge": { provider: "claude-bridge", capturedAt, windows: [{ id: "seven_day", usedPercent: 52, capturedAt, resetsAt }] } },
+    dayStart: { "claude-bridge": { seven_day: { date: localDate(nowMs), usedPercent: 31, resetsAt } } } };
+  const settings = parseConfig({ ...base, $settings: { providerSwitchAboveUsedPercent: { "claude-bridge:seven_day": 75 } } }).settings;
+  const text = formatUsage({ providers: ["claude-bridge"], state, settings, nowMs });
+  assert.match(text, /passes 75% in 47h32m, 12h29m before reset/);
+  assert.match(text, /today \+21 pts vs 9\/day/);
+});
+
 test("unresolved targets are filtered while preserving order", () => {
   assert.deepEqual(filterResolvedTargets(["missing/a", "valid/b", "valid/c"], (target) => target.startsWith("valid/")), ["valid/b", "valid/c"]);
   assert.throws(() => filterResolvedTargets(["missing/a"], () => false), /resolvable/);
@@ -500,7 +540,7 @@ test("formatUsage shows thresholds, resets, staleness, and refresh failures", ()
   assert.match(text, /seven_day\s+81%, resets in 4d0h, limit 75%, OVER, projected ~189% at period-average pace\n/);
   assert.match(text, /openai-codex \(not refreshed: HTTP 401\)/);
   assert.match(text, /primary\s+reset \(last read 96%\), as of 2h0m ago/);
-  assert.match(text, /secondary\s+40%, resets in 24h0m, limit 95%, as of 2h0m ago/);
+  assert.match(text, /secondary\s+40%, resets in 24h0m, limit 95%, 55\/day allowance, as of 2h0m ago/);
   assert.match(text, /opencode-go \(stored\):\n  no usage data yet/);
 });
 

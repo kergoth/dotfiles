@@ -16,9 +16,9 @@ test("resolveStatePaths honors override", () => {
 
 test("readState recovers from missing and malformed state", async () => {
   const dir = await temp(); const paths = resolveStatePaths({ PI_MODEL_ALIAS_STATE_DIR: dir }, "/agent");
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {} });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {}, dayStart: {} });
   await writeFile(paths.state, "bad");
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {} });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: {}, usage: {}, announced: {}, dayStart: {} });
 });
 
 test("state written before the announce ledger still loads", async () => {
@@ -26,6 +26,7 @@ test("state written before the announce ledger still loads", async () => {
   await writeFile(paths.state, JSON.stringify({ version: 1, targets: { "a/b": { failCount: 1 } }, usage: { "a/b": { capturedAt: 2, windows: [] } } }));
   const state = await readState(paths.state);
   assert.deepEqual(state.announced, {});
+  assert.deepEqual(state.dayStart, {});
   assert.deepEqual(state.targets, { "a/b": { failCount: 1 } });
   assert.deepEqual(state.usage, { "a/b": { capturedAt: 2, windows: [] } });
 });
@@ -39,7 +40,7 @@ test("updateState merges sequential changes and leaves no lock", async () => {
   const dir = await temp(); const paths = resolveStatePaths({ PI_MODEL_ALIAS_STATE_DIR: dir }, "/agent");
   await updateState(paths, (state) => { state.targets.a = { nextRetryAt: 1 }; });
   await updateState(paths, (state) => { state.usage.b = { capturedAt: 2, windows: [] }; });
-  assert.deepEqual(await readState(paths.state), { version: 1, targets: { a: { nextRetryAt: 1 } }, usage: { b: { capturedAt: 2, windows: [] } }, announced: {} });
+  assert.deepEqual(await readState(paths.state), { version: 1, targets: { a: { nextRetryAt: 1 } }, usage: { b: { capturedAt: 2, windows: [] } }, announced: {}, dayStart: {} });
   assert.equal((await readdir(dir)).some((name) => name.includes("lock") || name.includes("tmp")), false);
 });
 

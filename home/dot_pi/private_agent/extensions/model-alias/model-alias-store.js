@@ -1,7 +1,7 @@
 import { appendFile, mkdir, open, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const EMPTY = () => ({ version: 1, targets: {}, usage: {}, announced: {} });
+const EMPTY = () => ({ version: 1, targets: {}, usage: {}, announced: {}, dayStart: {} });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function resolveStatePaths(env = process.env, agentDir) {
@@ -20,6 +20,7 @@ export async function readState(path) {
     const value = JSON.parse(await readFile(path, "utf8"));
     if (!value || value.version !== 1 || typeof value.targets !== "object" || typeof value.usage !== "object") return EMPTY();
     if (!value.announced || typeof value.announced !== "object" || Array.isArray(value.announced)) value.announced = {};
+    if (!value.dayStart || typeof value.dayStart !== "object" || Array.isArray(value.dayStart)) value.dayStart = {};
     return value;
   } catch { return EMPTY(); }
 }
