@@ -198,6 +198,7 @@ _BASH_ZERO_IDENTITY_ASSIGNMENT = re.compile(
     rf'^[ \t]*(scriptdir|scriptname)=(?P<quote>"?)(?:{_ZERO_PARAMETER}|{_ZERO_PATH_COMMAND}|'
     rf'{_ZERO_DIRECTORY_COMMAND})(?P=quote)(?=[ \t;&|<>]|$)'
 )
+_GETOPTS_COMMAND = re.compile(r"^[ \t]*(?:(?:while|until|if|elif|then|do|!)[ \t]+)*getopts(?=[ \t]|$)")
 _SCRIPT_HEADERS = {
     Dialect.BASH: ("#!/usr/bin/env bash", "set -euo pipefail"),
     Dialect.SH: ("#!/bin/sh", "set -eu"),
@@ -252,13 +253,59 @@ def _check_bash_source_assignment(context: SourceContext) -> Iterable[Finding]:
             )
 
 
+def _has_function_definition(context: SourceContext, name: str) -> bool:
+    definition = re.compile(rf"^[ \t]*(?:function[ \t]+)?{name}[ \t]*\([ \t]*\)[ \t]*(?:[{{(]|$)")
+    return any(definition.match(line) for line in context.active_lines.values())
+
+
+def _check_main_entrypoint(context: SourceContext) -> Iterable[Finding]:
+    if context.file.kind is Kind.SCRIPT and len(context.active_lines) > 80:
+        if not _has_function_definition(context, "main"):
+            yield _MAIN_ENTRYPOINT.finding(
+                context.file.path, None, "Define main() as the entry point for this long script."
+            )
+
+
+def _check_process_arguments(context: SourceContext) -> Iterable[Finding]:
+    if context.file.kind is not Kind.SCRIPT:
+        return
+    for number, line in context.active_lines.items():
+        if _GETOPTS_COMMAND.match(line):
+            if not _has_function_definition(context, "process_arguments"):
+                yield _PROCESS_ARGUMENTS.finding(
+                    context.file.path, number, "Put getopts parsing in a process_arguments() function."
+                )
+            return
+
+
+def _check_script_name(context: SourceContext) -> Iterable[Finding]:
+    if context.file.kind is not Kind.SCRIPT:
+        return
+    name = context.file.logical_name
+    if name.endswith(".sh"):
+        yield _SCRIPT_NAME.finding(context.file.path, None, "Omit the .sh suffix in script names.")
+    if "_" in name:
+        yield _SCRIPT_NAME.finding(context.file.path, None, "Use dashes instead of underscores in script names.")
+
+
 _SAFETY_FLAGS = Rule(
     "interpreter/safety-flags", Severity.ERROR, "Interpreter and Safety", _check_safety_flags
 )
 _BASH_SOURCE_ASSIGNMENT = Rule(
     "identity/bash-source-assignment", Severity.ERROR, "File Structure", _check_bash_source_assignment
 )
-RULES: tuple[Rule, ...] = (_SAFETY_FLAGS, _BASH_SOURCE_ASSIGNMENT)
+_MAIN_ENTRYPOINT = Rule(
+    "structure/main-entrypoint", Severity.WARNING, "File Structure", _check_main_entrypoint
+)
+_PROCESS_ARGUMENTS = Rule(
+    "structure/process-arguments", Severity.WARNING, "Argument Parsing", _check_process_arguments
+)
+_SCRIPT_NAME = Rule(
+    "filename/script-name", Severity.WARNING, "Miscellaneous", _check_script_name
+)
+RULES: tuple[Rule, ...] = (
+    _SAFETY_FLAGS, _BASH_SOURCE_ASSIGNMENT, _MAIN_ENTRYPOINT, _PROCESS_ARGUMENTS, _SCRIPT_NAME,
+)
 
 
 def iter_findings(context: SourceContext, rules: Iterable[Rule]) -> Iterable[Finding]:

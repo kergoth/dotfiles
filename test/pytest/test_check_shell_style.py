@@ -224,6 +224,34 @@ def test_explicit_dialect_overrides_detected_dialect_for_rules():
     ]
 
 
+def test_main_entrypoint_counts_only_active_lines_and_skips_libraries():
+    body = "cat <<'EOF'\nmain() { :; }\n" + "example\n" * 80 + "EOF\n"
+    body += "# comment\n\n" + ":\n" * 78
+    assert no_findings(body)
+
+    long_body = body + "echo 'main() { :; }'\n"
+    findings = check_one(long_body)
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("structure/main-entrypoint", Severity.WARNING, None),
+    ]
+    assert no_findings(long_body + "main ()\n{\n    :\n}\n")
+    assert no_findings(long_body + ":\n", kind=Kind.LIBRARY)
+
+
+def test_process_arguments_warns_at_first_active_getopts_without_definition():
+    body = (
+        "# getopts h option\ncat <<'EOF'\ngetopts h option\nEOF\n"
+        "while getopts h option; do\n    :\ndone\ngetopts q option\n"
+    )
+    findings = check_one("echo 'process_arguments() { :; }'\n" + body)
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("structure/process-arguments", Severity.WARNING, 8),
+    ]
+    assert no_findings("process_arguments() {\n" + body + "}\n")
+    assert no_findings("echo getopts\n")
+    assert no_findings(body, kind=Kind.LIBRARY)
+
+
 def write_file(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / name
     path.write_text(text, encoding="utf-8")
@@ -462,6 +490,62 @@ def stub_tools(tmp_path):
         command = shlex.join([sys.executable, str(harness), tool])
         write_file(bin_dir, tool, f'#!/bin/sh\nexec {command} "$@"\n').chmod(0o755)
     return StubTools(bin_dir, tmp_path / "tool-log")
+
+
+def test_main_entrypoint_respects_file_level_exemption(tmp_path, stub_tools):
+    path = write_file(
+        tmp_path,
+        "script",
+        "#!/usr/bin/env bash\n# check-shell-style: disable=structure/main-entrypoint\n"
+        "set -euo pipefail\n" + ":\n" * 80,
+    )
+    result = stub_tools.run("--strict", path)
+    assert (result.returncode, result.stderr) == (0, b"")
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_terms"),
+    [("example_file", [b"underscore"]), ("example-file.sh", [b".sh"]),
+     ("example_file.sh", [b"underscore", b".sh"])],
+)
+def test_script_name_warns_for_underscores_and_sh_suffix(tmp_path, stub_tools, name, expected_terms):
+    path = write_file(tmp_path, name, "#!/bin/sh\nset -eu\n")
+    result = stub_tools.run(path)
+    assert result.returncode == 0
+    prefix = f"{path}:0: warning filename/script-name: ".encode()
+    assert result.stderr.startswith(prefix)
+    messages = result.stderr.replace(prefix, b"")
+    for term in expected_terms:
+        assert term in messages
+
+
+def test_library_sh_basename_is_allowed(tmp_path, stub_tools):
+    path = write_file(tmp_path, "common.sh", "helper() { :; }\n")
+    result = stub_tools.run("--strict", "--kind=library", "--dialect=bash", path)
+    assert (result.returncode, result.stderr) == (0, b"")
+
+
+def test_logical_name_override_changes_only_filename_findings(tmp_path, stub_tools):
+    text = "#!/usr/bin/env bash\nset -euo pipefail\n"
+    path = write_file(tmp_path, "executable_example-script", text)
+    default = stub_tools.run(path)
+    strict = stub_tools.run("--strict", path)
+    renamed = stub_tools.run("--strict", "--name=example-script", path)
+    assert (default.returncode, strict.returncode, renamed.returncode) == (0, 1, 0)
+    assert b"warning filename/script-name:" in default.stderr
+    assert strict.stderr == default.stderr
+    assert renamed.stderr == b""
+
+    path.write_text(text + 'scriptname="$0"\n', encoding="utf-8")
+    original_identity = stub_tools.run(path)
+    renamed_identity = stub_tools.run("--name=example-script", path)
+    assert original_identity.returncode == renamed_identity.returncode == 1
+    assert b"error identity/bash-source-assignment:" in renamed_identity.stderr
+    assert renamed_identity.stderr.splitlines() == [
+        line for line in original_identity.stderr.splitlines() if b"filename/script-name" not in line
+    ]
+    assert stub_tools.calls() == stub_tools.calls()[:2] * 5
+    assert [call[-1] for call in stub_tools.calls()[:2]] == [str(path), str(path)]
 
 
 @pytest.mark.parametrize(
