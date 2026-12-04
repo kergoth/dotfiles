@@ -199,6 +199,28 @@ _BASH_ZERO_IDENTITY_ASSIGNMENT = re.compile(
     rf'{_ZERO_DIRECTORY_COMMAND})(?P=quote)(?=[ \t;&|<>]|$)'
 )
 _GETOPTS_COMMAND = re.compile(r"^[ \t]*(?:(?:while|until|if|elif|then|do|!)[ \t]+)*getopts(?=[ \t]|$)")
+_SHELL_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_LOCAL_DECLARATION = re.compile(
+    rf"^[ \t]*local[ \t]+(?:-[A-Za-z]+[ \t]+)*"
+    rf"(?P<names>(?:{_SHELL_NAME}[ \t]+)*(?P<last_name>{_SHELL_NAME}))(?=[ \t]*(?:[=;#]|$))"
+)
+_MKTEMP_ASSIGNMENT = re.compile(
+    rf'[ \t]*(?P<name>{_SHELL_NAME})[ \t]*=[ \t]*"?[ \t]*\$\([ \t]*mktemp(?=[ \t)]|$)'
+)
+_MKTEMP_COMMAND = re.compile(r"^[ \t]*mktemp(?=[ \t]|$)")
+_MKTEMP_OPTION = re.compile(
+    r"[ \t]+(?:--?[A-Za-z][A-Za-z-]*[ \t]+)*(?P<option>-[tp])(?=[ \t;)]|$)"
+)
+_EXIT_TRAP_COMMAND = re.compile(
+    rf"""^[ \t]*trap[ \t]+(?:--[ \t]+)?(?:{_SIMPLE_QUOTED_TEXT}|[^ \t'";&|]+)"""
+    r"[ \t]+(?:[A-Z0-9]+[ \t]+)*EXIT(?=[ \t;]|$)"
+)
+_GREP_PIPELINE = re.compile(
+    r"^[ \t]*(?:(?:if|elif|while|until|!)[ \t]+)*(?P<producer>[A-Za-z0-9_./-]+)(?=[ \t|])"
+    rf"""(?:[^'"\\|;&#]|\\.|{_SIMPLE_QUOTED_TEXT})*\|[ \t]*grep(?=[ \t]|$)"""
+)
+_GREP_ARGUMENT = re.compile(rf"""[ \t]+(?!#)((?:{_SIMPLE_QUOTED_TEXT}|\\.|[^ \t'"\\;&|()<>])+)""")
+_GREP_SHORT_OPTIONS = re.compile(r"-([A-Za-z]+)")
 _SCRIPT_HEADERS = {
     Dialect.BASH: ("#!/usr/bin/env bash", "set -euo pipefail"),
     Dialect.SH: ("#!/bin/sh", "set -eu"),
@@ -288,6 +310,77 @@ def _check_script_name(context: SourceContext) -> Iterable[Finding]:
         yield _SCRIPT_NAME.finding(context.file.path, None, "Use dashes instead of underscores in script names.")
 
 
+def _check_mktemp_options(context: SourceContext) -> Iterable[Finding]:
+    for number, line in context.active_lines.items():
+        command = _MKTEMP_COMMAND.match(line)
+        if command is None:
+            declaration = _LOCAL_DECLARATION.match(line)
+            command = _MKTEMP_ASSIGNMENT.match(line, declaration.start("last_name") if declaration else 0)
+        if command is None:
+            continue
+        option = _MKTEMP_OPTION.match(line, command.end())
+        if option is not None:
+            yield _MKTEMP_OPTIONS.finding(
+                context.file.path, number,
+                f"Use an explicit mktemp template instead of {option['option']}.",
+            )
+
+
+def _check_local_temp_state(context: SourceContext) -> Iterable[Finding]:
+    local_names = set()
+    declaration_offsets = {}
+    for number, line in context.active_lines.items():
+        declaration = _LOCAL_DECLARATION.match(line)
+        if declaration is not None:
+            local_names.update(declaration["names"].split())
+            declaration_offsets[number] = declaration.start("last_name")
+    if not local_names:
+        return
+
+    has_exit_trap = any(_EXIT_TRAP_COMMAND.match(line) for line in context.active_lines.values())
+    for number, line in context.active_lines.items():
+        assignment = _MKTEMP_ASSIGNMENT.match(line, declaration_offsets.get(number, 0))
+        if assignment is not None and assignment["name"] in local_names:
+            message = f"Avoid storing mktemp paths in function-local variable {assignment['name']}."
+            if has_exit_trap:
+                message += " The variable may be out of scope when the EXIT trap runs."
+            yield _LOCAL_TEMP_STATE.finding(context.file.path, number, message)
+
+
+def _grep_uses_quiet_option(line: str, offset: int) -> bool:
+    skip_operand = False
+    while True:
+        argument = _GREP_ARGUMENT.match(line, offset)
+        if argument is None:
+            return False
+        offset = argument.end()
+        if skip_operand:
+            skip_operand = False
+            continue
+        options = _GREP_SHORT_OPTIONS.fullmatch(argument[1])
+        if options is None:
+            return False
+        flags = options[1]
+        for index, flag in enumerate(flags):
+            if flag == "q":
+                return True
+            if flag in "ef":
+                skip_operand = index == len(flags) - 1
+                break
+
+
+def _check_grep_quiet(context: SourceContext) -> Iterable[Finding]:
+    if context.file.dialect is not Dialect.BASH:
+        return
+    for number, line in context.active_lines.items():
+        pipeline = _GREP_PIPELINE.match(line)
+        if pipeline is not None and pipeline["producer"] != "echo" and _grep_uses_quiet_option(line, pipeline.end()):
+            yield _GREP_QUIET.finding(
+                context.file.path, number,
+                "Redirect grep output to /dev/null instead of using -q in a pipeline with pipefail.",
+            )
+
+
 _SAFETY_FLAGS = Rule(
     "interpreter/safety-flags", Severity.ERROR, "Interpreter and Safety", _check_safety_flags
 )
@@ -303,8 +396,18 @@ _PROCESS_ARGUMENTS = Rule(
 _SCRIPT_NAME = Rule(
     "filename/script-name", Severity.WARNING, "Miscellaneous", _check_script_name
 )
+_MKTEMP_OPTIONS = Rule(
+    "temporary-files/mktemp-options", Severity.WARNING, "Temporary Files and Cleanup", _check_mktemp_options
+)
+_LOCAL_TEMP_STATE = Rule(
+    "temporary-files/local-state", Severity.WARNING, "Temporary Files and Cleanup", _check_local_temp_state
+)
+_GREP_QUIET = Rule(
+    "pipeline/grep-quiet", Severity.WARNING, "Error Handling", _check_grep_quiet
+)
 RULES: tuple[Rule, ...] = (
-    _SAFETY_FLAGS, _BASH_SOURCE_ASSIGNMENT, _MAIN_ENTRYPOINT, _PROCESS_ARGUMENTS, _SCRIPT_NAME,
+    _SAFETY_FLAGS, _BASH_SOURCE_ASSIGNMENT, _MAIN_ENTRYPOINT, _PROCESS_ARGUMENTS,
+    _MKTEMP_OPTIONS, _LOCAL_TEMP_STATE, _GREP_QUIET, _SCRIPT_NAME,
 )
 
 

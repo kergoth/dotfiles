@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+main() {
+    local work_dir
+    work_dir=$(mktemp -d "${TMPDIR:-/tmp}/example.XXXXXX")
+    trap 'rm -rf "$work_dir"' EXIT
+}
+
+main "$@"

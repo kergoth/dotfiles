@@ -252,6 +252,100 @@ def test_process_arguments_warns_at_first_active_getopts_without_definition():
     assert no_findings(body, kind=Kind.LIBRARY)
 
 
+def test_local_mktemp_state_warns_about_exit_trap_scope():
+    path = Path(__file__).parent / "fixtures/check-shell-style/local-exit-trap"
+    findings = check_one(path.read_text(encoding="utf-8"))
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("temporary-files/local-state", Severity.WARNING, 7),
+    ]
+    message = findings[0].message
+    assert "function-local" in message and "EXIT" in message and "out of scope" in message
+
+
+@pytest.mark.parametrize(
+    ("body", "line"),
+    [
+        ('    local staging=$(mktemp -d example.XXXXXX)\n', 4),
+        ('    local staging="$( mktemp -d example.XXXXXX )"\n', 4),
+        ('    local staging\n    staging="$(mktemp -d example.XXXXXX)"\n', 5),
+        ('    local other staging\n    staging=$(mktemp -d example.XXXXXX)\n', 5),
+    ],
+)
+def test_local_mktemp_state_warns_for_arbitrary_local_names(body, line):
+    findings = check_one("main() {\n" + body + "}\n")
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("temporary-files/local-state", Severity.WARNING, line),
+    ]
+    assert "EXIT" not in findings[0].message
+
+
+@pytest.mark.parametrize("command", ['local tmp=$1', 'tmpdir=$(mktemp -d example.XXXXXX)'])
+def test_non_mktemp_local_and_global_mktemp_assignments_pass(command):
+    assert no_findings(f"main() {{\n    {command}\n}}\n")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'mktemp -t example', 'mktemp -d -p /tmp example.XXXXXX',
+        'scratch=$(mktemp -t demo)', 'scratch="$(mktemp -d -t example)"',
+        'local scratch=$(mktemp -t demo)',
+    ],
+)
+def test_mktemp_options_warn_for_explicit_short_options(command):
+    findings = [f for f in check_one(command + "\n") if f.rule_id == "temporary-files/mktemp-options"]
+    assert [(f.severity, f.line) for f in findings] == [(Severity.WARNING, 3)]
+
+
+def test_mktemp_options_ignore_comments_heredocs_and_non_options():
+    assert no_findings(
+        "# mktemp -t example\ncat <<'EOF'\nmktemp -p /tmp example.XXXXXX\nEOF\n"
+        "echo 'mktemp -t example'\nmktemp -- -t.XXXXXX\n"
+    )
+
+
+@pytest.mark.parametrize("kind", [Kind.SCRIPT, Kind.LIBRARY])
+def test_grep_quiet_warns_for_same_line_bash_pipelines(kind):
+    findings = check_one("if some_command | grep -q pattern; then\n    :\nfi\n", kind=kind)
+    assert [(f.rule_id, f.severity, f.line) for f in findings] == [
+        ("pipeline/grep-quiet", Severity.WARNING, 3 if kind is Kind.SCRIPT else 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["printf '%s\\n' 'scratch=$(mktemp -t demo)'", "scratch='$(mktemp -t demo)'"],
+)
+def test_mktemp_options_ignore_literal_command_substitution(command):
+    assert no_findings(command + "\n")
+
+
+@pytest.mark.parametrize("arguments", ['-qF needle', '-Fq needle', '-e "some pattern" -q'])
+def test_grep_quiet_recognizes_short_option_clusters_and_flags_after_operands(arguments):
+    findings = check_one(f"producer | grep {arguments}\n")
+    assert [(f.rule_id, f.line) for f in findings] == [("pipeline/grep-quiet", 3)]
+
+
+@pytest.mark.parametrize("arguments", ["-e -q", "-f -q", "-eq", "-fq", "-- -q", "needle -q"])
+def test_grep_quiet_does_not_treat_simple_operands_as_flags(arguments):
+    assert no_findings(f"producer | grep {arguments}\n")
+
+
+def test_grep_quiet_ignores_echo_pipelines_and_posix_sh():
+    assert no_findings('echo "text" | grep -q pattern\n')
+    assert no_findings("some_command | grep -q pattern\n", dialect=Dialect.SH)
+
+
+@pytest.mark.parametrize("command", ["some_command |\n    grep -q pattern", "some_command \\\n    | grep -q pattern"])
+def test_grep_quiet_does_not_attempt_multiline_detection(command):
+    assert no_findings(command + "\n")
+
+
+def test_grep_quiet_ignores_or_lists_and_quoted_pipe_text():
+    assert no_findings("some_command || grep -q pattern\n")
+    assert no_findings("printf '%s\\n' 'some_command | grep -q pattern'\n")
+
+
 def write_file(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / name
     path.write_text(text, encoding="utf-8")
@@ -546,6 +640,17 @@ def test_logical_name_override_changes_only_filename_findings(tmp_path, stub_too
     ]
     assert stub_tools.calls() == stub_tools.calls()[:2] * 5
     assert [call[-1] for call in stub_tools.calls()[:2]] == [str(path), str(path)]
+
+
+def test_local_mktemp_state_respects_file_level_exemption(tmp_path, stub_tools):
+    path = write_file(
+        tmp_path,
+        "script",
+        "#!/usr/bin/env bash\n# check-shell-style: disable=temporary-files/local-state\n"
+        "set -euo pipefail\nmain() {\n    local staging=$(mktemp -d example.XXXXXX)\n}\n",
+    )
+    result = stub_tools.run("--strict", path)
+    assert (result.returncode, result.stderr) == (0, b"")
 
 
 @pytest.mark.parametrize(
