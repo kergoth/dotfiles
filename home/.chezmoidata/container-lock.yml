@@ -1,5 +1,5 @@
 container_lock:
-  arch_amd64_latest: "sha256:d19365784158b43dda1888ac6f8490835b1f348d39066c5ce07f333195ad09dc"
+  arch_amd64_latest: "sha256:673b45ad77bdadd4e6a628fcfb023f079a4c54ea03b9fbcad59f461f7a3771a2"
   arch_arm64_latest: "sha256:d52ad36df5441308d17a4064cfdfe259fdb85a0e28bb9230e8cf0ee2d877ff09"
   chimera_latest: "sha256:b58ec2b8c80561ba8f41d8852463585d22299b38737ce36d7d926cabf9c94174"
   debian_latest: "sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2"
