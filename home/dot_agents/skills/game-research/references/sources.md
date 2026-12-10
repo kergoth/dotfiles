@@ -11,7 +11,7 @@ the current task. Recheck accessibility, relevance, and evidence quality at use.
 | Enjoyment today | Platform-specific Reddit communities, r/patientgamers, relevant genre forums, substantive GameFAQs discussions | Isolated reviews are anecdotes; specialist enthusiasm need not generalize |
 | Broader community patterns | Transparent polls, retrospective aggregates, Backloggd | Inspect participation, sample bias, and edition aggregation; upvotes are not consensus percentages |
 | Candidate discovery | Relevant Nintendo Life, Time Extension, IGN, GamesRadar, Retro Dodo, or Giant Bomb coverage | Evaluate the actual article; historical lists and broad ratings do not establish current playability |
-| Version differences | Hardcore Gaming 101, Digital Foundry/DF Retro, Battle of the Ports, PCGamingWiki, specialist communities | Confirm exact versions and distinguish measured defects from preferences |
+| Version differences | Hardcore Gaming 101, Digital Foundry/DF Retro, [Battle of the Ports](youtube.md#battle-of-the-ports), PCGamingWiki, specialist communities | Confirm exact versions and distinguish measured defects from preferences |
 | Release identity and content | Official manuals, release documentation, MobyGames, relevant The Cutting Room Floor pages | Unused/cut assets are not necessarily playable or worthwhile content |
 | Compatibility and access | Emulator/interpreter documentation, compatibility trackers, upstream releases/issues, publisher notices, exact store pages | Verify game, host, build, region, date, and required data; framework support does not prove game support |
 
