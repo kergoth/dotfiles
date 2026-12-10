@@ -1,3 +1,7 @@
+# yt-dlp enables only deno by default; node is already installed.
+# https://github.com/yt-dlp/yt-dlp/wiki/EJS
+--js-runtimes node
+
 # Grab and embed subtitles if available
 --write-sub
 --write-auto-sub
