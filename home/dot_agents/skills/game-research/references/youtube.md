@@ -13,7 +13,7 @@ them to the wrong version. To fetch English captions without the video, run
 this in task scratch space with `URL` set to the episode link:
 
 ```bash
-yt-dlp --ignore-config --ignore-no-formats-error --skip-download \
+yt-dlp --ignore-no-formats-error --skip-download \
     --write-subs --write-auto-subs --sub-langs 'en,en-orig' --sub-format vtt \
     -o '%(id)s.%(ext)s' "$URL"
 ```
