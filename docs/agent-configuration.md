@@ -96,9 +96,15 @@ Current source configures Context7, DeepWiki, DuckDuckGo, Playwright, and Atuin
 where the applicable agent and machine conditions allow them. Atuin's server is
 registered only where its CLI is found, and its own setup commands must not be
 used to register it: `atuin setup` and `atuin mcp install` write agent configs
-directly, bypassing these templates. Firecrawl and Kagi require personal
-secret-backed API keys. Work templates may add encrypted servers. Read the
-templates before changing this list; their conditions are authoritative.
+directly, bypassing these templates. Firecrawl requires a personal
+secret-backed API key. Kagi uses Kagi's hosted server
+(`https://mcp.kagi.com/mcp`) with a pre-registered OAuth client ID and no
+secret, so each agent needs a one-time sign-in: `/mcp` in Claude Code and
+`pi mcp login kagi` in Pi. Codex starts the sign-in itself when
+`codex mcp add` registers the server. If that did not complete (for example
+over SSH), run `codex mcp login kagi --no-browser`. Work templates may add
+encrypted servers. Read the templates before changing this list; their
+conditions are authoritative.
 
 ## Verification
 

@@ -20,21 +20,18 @@
           "ROMM_API_TOKEN_FILE" (joinPath .chezmoi.homeDir ".romm-token")
           "ROMM_TIMEOUT_SECONDS" "15")) -}}
 
+{{-   $_ := set $servers "kagi" (dict
+        "url" "https://mcp.kagi.com/mcp"
+        "oauth" (dict "clientId" "393794653092071821")) -}}
+
 {{-   if .secrets -}}
 {{-     $firecrawlKey := joinPath .chezmoi.workingTree "settings/agents/firecrawl-api-key.age"
-          | include | decrypt | trim -}}
-{{-     $kagiKey := joinPath .chezmoi.workingTree "settings/agents/kagi-api-key.age"
           | include | decrypt | trim -}}
 {{-     $_ := set $servers "firecrawl" (dict
           "type" "stdio"
           "command" "npx"
           "args" (list "-y" "firecrawl-mcp")
           "env" (dict "FIRECRAWL_API_KEY" $firecrawlKey)) -}}
-{{-     $_ := set $servers "kagi" (dict
-          "type" "stdio"
-          "command" "uvx"
-          "args" (list "kagimcp")
-          "env" (dict "KAGI_API_KEY" $kagiKey)) -}}
 {{-   end -}}
 {{- end -}}
 

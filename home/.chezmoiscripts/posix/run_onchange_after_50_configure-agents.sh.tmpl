@@ -94,9 +94,12 @@ codex_add_mcp_server playwright -- npx -y @playwright/mcp@latest --browser firef
 codex_add_mcp_server atuin -- "{{ $atuin }}" mcp
 {{- end }}
 
+{{ if .personal -}}
+codex_add_mcp_server kagi --url https://mcp.kagi.com/mcp --oauth-client-id 393794653092071821
+{{- end }}
+
 {{ if and .personal .secrets -}}
 codex_add_mcp_server firecrawl --env FIRECRAWL_API_KEY="{{ joinPath .chezmoi.workingTree "settings/agents/firecrawl-api-key.age" | include | decrypt | trim }}" -- npx -y firecrawl-mcp
-codex_add_mcp_server kagi --env KAGI_API_KEY="{{ joinPath .chezmoi.workingTree "settings/agents/kagi-api-key.age" | include | decrypt | trim }}" -- uvx kagimcp
 {{- end }}
 
 {{ $set_toml := joinPath .chezmoi.sourceDir ".." "scripts" "set-toml-value" -}}
@@ -116,9 +119,12 @@ add_mcp_json playwright '{"type":"stdio","command":"npx","args":["-y","@playwrig
 claude_add_mcp_server atuin --scope user -- "{{ $atuin }}" mcp
 {{- end }}
 
+{{ if .personal -}}
+claude_add_mcp_server kagi https://mcp.kagi.com/mcp --transport http --client-id 393794653092071821 --scope user
+{{- end }}
+
 {{ if and .personal .secrets -}}
 claude_add_mcp_server firecrawl --scope user -e FIRECRAWL_API_KEY="{{ joinPath .chezmoi.workingTree "settings/agents/firecrawl-api-key.age" | include | decrypt | trim }}" -- npx -y firecrawl-mcp
-claude_add_mcp_server kagi --scope user -e KAGI_API_KEY="{{ joinPath .chezmoi.workingTree "settings/agents/kagi-api-key.age" | include | decrypt | trim }}" -- uvx kagimcp
 {{- end }}
 
 add_marketplace astral-sh/claude-code-plugins
